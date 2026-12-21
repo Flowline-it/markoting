@@ -13,9 +13,9 @@
   function creaApi() {
     const CID = "demo-cliente";
     const piani = [
-      { codice: "base", nome: "Base", prezzo_mensile: 49, post_settimana: 3, post_max_giorno: 1, profili_inclusi: 1, approvazione_auto: false, prezzo_profilo_extra: 9, attivo: true },
-      { codice: "plus", nome: "Plus", prezzo_mensile: 80, post_settimana: 5, post_max_giorno: 1, profili_inclusi: 3, approvazione_auto: true, prezzo_profilo_extra: 9, attivo: true },
-      { codice: "pro", nome: "Pro", prezzo_mensile: 120, post_settimana: null, post_max_giorno: 2, profili_inclusi: 10, approvazione_auto: true, prezzo_profilo_extra: 9, attivo: true },
+      { codice: "base", nome: "Base", prezzo_mensile: 49, post_settimana: 3, post_max_giorno: 1, profili_inclusi: 1, approvazione_auto: false, prezzo_profilo_extra: 9, attivo: true, contenuti_automatici: false },
+      { codice: "plus", nome: "Plus", prezzo_mensile: 80, post_settimana: 5, post_max_giorno: 1, profili_inclusi: 3, approvazione_auto: true, prezzo_profilo_extra: 9, attivo: true, contenuti_automatici: true },
+      { codice: "pro", nome: "Pro", prezzo_mensile: 120, post_settimana: null, post_max_giorno: 2, profili_inclusi: 10, approvazione_auto: true, prezzo_profilo_extra: 9, attivo: true, contenuti_automatici: true },
     ];
     const conf = new URLSearchParams(location.search).get("demo");
     const nuovo = conf === "nuovo";
@@ -27,7 +27,8 @@
       imp: { cliente_id: CID, tono: nuovo ? null : "caldo", cose_da_evitare: nuovo ? null : "Niente prezzi nei post", orari_preferiti: nuovo ? [] : ["11:30", "18:30"],
         approvazione_auto: false, scadenza_approvazione: "11:00:00", avvisi_via: "email", email_avvisi: "mario@pizzeriadamario.it", whatsapp_avvisi: null,
         kit: nuovo ? {} : { colori: ["#C0392B", "#2C3E50", "#FDF6EC"] }, descrizione: nuovo ? null : "Pizzeria di famiglia dal 1998: impasto a 48 ore, forno a legna e ingredienti dei produttori della zona.",
-        target: nuovo ? null : "Famiglie e coppie del quartiere", punti_forza: nuovo ? null : "La pizza del mese", stile_grafico: nuovo ? null : "caldo" },
+        target: nuovo ? null : "Famiglie e coppie del quartiere", punti_forza: nuovo ? null : "La pizza del mese", stile_grafico: nuovo ? null : "caldo",
+        fonte_contenuti: "foto", temi_automatici: null, fonti_automatiche: [] },
       profili: nuovo ? [] : [{ id: "p1", cliente_id: CID, piattaforma: "instagram", nome_visualizzato: "@pizzeriadamario", stato: "collegato", collegato_il: "2026-12-01T10:00:00Z" }],
       contenuti: [], post: [], pagamenti: nuovo ? [] : [
         { id: 1, importo: 49, stato: "pagato", periodo_da: "2026-12-16", periodo_a: "2027-01-15", creato_il: "2026-12-16T09:00:00Z" },
@@ -64,6 +65,7 @@
     const statoAvvio = () => ({
       locale: !!db.imp.descrizione, tono: !!db.imp.tono, kit: !!(db.imp.kit.logo_path || (db.imp.kit.colori || []).length),
       profili: db.profili.filter((p) => p.stato === "collegato").length, foto: db.contenuti.filter((c) => c.stato !== "scartato").length,
+      fonte: db.imp.fonte_contenuti, automatici_nel_piano: piano().contenuti_automatici,
       limite_profili: piano().profili_inclusi + db.cliente.profili_extra, avvio: db.cliente.avvio });
     const trovaPost = (id) => { const p = db.post.find((x) => x.id === id); if (!p) throw new Error("Post non trovato"); return p; };
     let sessione = null;
@@ -77,12 +79,16 @@
       async piani() { await pausa(); return copia(piani); },
       async statoAvvio() { return statoAvvio(); },
       async aggiornaAttivita(nome, settore, citta) { await pausa(); Object.assign(db.cliente, { nome, settore: settore || null, citta: citta || null }); },
-      async salvaImpostazioni(patch) { await pausa(250); Object.assign(db.imp, copia(patch)); return copia(db.imp); },
+      async salvaImpostazioni(patch) {
+        await pausa(250);
+        if (patch.fonte_contenuti && patch.fonte_contenuti !== "foto" && !piano().contenuti_automatici) throw new Error("I contenuti automatici sono disponibili nei piani Plus e Pro");
+        Object.assign(db.imp, copia(patch)); return copia(db.imp);
+      },
       async completaConfigurazione() {
         await pausa(300); const s = statoAvvio();
         if (!s.locale || !s.tono) throw new Error("Completa prima il racconto del locale e il tono");
         if (s.profili < 1) throw new Error("Collega almeno un profilo social");
-        if (s.foto < 5) throw new Error("Carica almeno 5 foto per partire");
+        if (s.fonte === "foto" && s.foto < 5) throw new Error("Carica almeno 5 foto per partire");
         db.cliente.avvio = "completato"; return "completato";
       },
       async caricaLogo(file) { await pausa(300); const p = `${CID}/kit/logo-${Date.now()}`; db.file[p] = URL.createObjectURL(file); return p; },
@@ -156,6 +162,7 @@
         async contenuti(id) { await pausa(); return id === CID ? copia(db.contenuti) : []; },
         async post(id, da, a) { await pausa(); return copia(tuttiPost().filter((p) => p.cliente_id === id && new Date(p.uscita_il) >= da && new Date(p.uscita_il) < a)).sort((x, y) => x.uscita_il.localeCompare(y.uscita_il)); },
         async aggiornaCliente(id, patch) { await pausa(); const c = id === CID ? db.cliente : altri.find((x) => x.id === id); Object.assign(c, patch); if (patch.piano) c.piani = piani.find((p) => p.codice === patch.piano); return copia(c); },
+        async aggiornaImpostazioni(id, patch) { await pausa(); if (id === CID) Object.assign(db.imp, patch); return {}; },
         async aggiornaPost(id, patch) { await pausa(); const p = tuttiPost().find((x) => x.id === id); Object.assign(p, patch); return copia(p); },
         async aggiornaContenuto(id, patch) { await pausa(); const x = db.contenuti.find((y) => y.id === id); Object.assign(x, patch); return copia(x); },
         async nuovoCliente(dati) {

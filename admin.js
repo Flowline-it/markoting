@@ -42,7 +42,7 @@
       const inProva = clienti.filter((c) => c.stato === "in_prova");
       const inAvvio = clienti.filter((c) => c.avvio !== "completato" && !["sospeso", "disdetto"].includes(c.stato));
       const account = clienti.reduce((s, c) => s + collegati(c), 0);
-      const daApprovare = post.filter((p) => p.stato === "da_approvare" && new Date(p.uscita_il) >= oggi);
+      const daApprovare = post.filter((p) => p.stato === "da_approvare" && p.origine !== "esterno" && new Date(p.uscita_il) >= oggi);
       const nonUsciti = post.filter((p) => p.stato === "errore");
       const prossimi = post.filter((p) => new Date(p.uscita_il) >= oggi && !["non_pubblicare", "saltato"].includes(p.stato));
       const critici = avvisi.filter((x) => x.livello === "critico");
@@ -145,6 +145,7 @@
             <div class="campo"><label for="a-rinnovo">Prossimo rinnovo</label><input id="a-rinnovo" type="date" value="${esc(c.rinnovo_il || "")}"></div>
             <div class="campo"><label for="a-stato">Stato</label><select id="a-stato">${Object.entries(STATI_CLIENTE).map(([k2, [t]]) => `<option value="${k2}" ${c.stato === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><label for="a-avvio">Avvio</label><select id="a-avvio">${Object.entries(AVVIO).map(([k2, [t]]) => `<option value="${k2}" ${c.avvio === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+            <div class="campo"><label for="a-fonte">Da dove partono i post</label><select id="a-fonte">${[["foto", "Dalle foto del cliente"], ["misto", "Foto più grafiche automatiche"], ["automatici", "Solo contenuti automatici"]].map(([k2, t]) => `<option value="${k2}" ${(imp.fonte_contenuti || "foto") === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><span class="titolo-campo">Canone attuale</span><div class="numero" style="font-size:1.4rem;padding-top:6px">${euro(canone(c))}<span class="piccolo-testo"> /mese</span></div></div>
           </div>
           <div class="campo"><label for="a-note">Note interne (le vede solo Flowline)</label><textarea id="a-note" maxlength="3000">${esc(c.note_interne || "")}</textarea></div>
@@ -168,6 +169,7 @@
           ${riga("Descrizione", esc(imp.descrizione || "—"))}${riga("A chi si rivolge", esc(imp.target || "—"))}${riga("Da far conoscere", esc(imp.punti_forza || "—"))}
           ${riga("Tono", esc(imp.tono || "—"))}${riga("Da evitare", esc(imp.cose_da_evitare || "—"))}${riga("Orari", esc(orari))}
           ${riga("Stile grafiche", esc(imp.stile_grafico || "—"))}
+          ${riga("Contenuti", esc({ foto: "dalle foto del cliente", misto: "foto più grafiche automatiche", automatici: "solo contenuti automatici" }[imp.fonte_contenuti || "foto"]) + (imp.temi_automatici ? `<br><span class="piccolo-testo">${esc(imp.temi_automatici)}</span>` : "") + ((imp.fonti_automatiche || []).length ? `<br><span class="piccolo-testo">Fonti: ${esc(imp.fonti_automatiche.map((f) => f.nome || f.tipo).join(", "))}</span>` : ""))}
           ${riga("Colori", (kit.colori || []).map((col) => `<span class="pastiglia" style="background:${esc(col)}" title="${esc(col)}"></span>`).join(" ") || "—")}
           ${riga("Logo", kit.logo_path && urlFirmato(kit.logo_path) ? `<img src="${esc(urlFirmato(kit.logo_path))}" alt="Logo" style="max-height:64px">` : "—")}
           ${riga("Approvazione", imp.approvazione_auto ? "automatica" : `manuale, entro le ${esc(String(imp.scadenza_approvazione || "11:00").slice(0, 5))}`)}
@@ -201,8 +203,12 @@
         const extra = Math.max(0, Math.min(50, parseInt($("#a-extra", v).value, 10) || 0));
         const nuovoStato = $("#a-stato", v).value;
         if (nuovoStato !== c.stato && ["sospeso", "disdetto"].includes(nuovoStato) && !confirm(`Mettere ${c.nome} in stato "${STATI_CLIENTE[nuovoStato][0]}"? I suoi post non verranno più preparati né pubblicati.`)) return;
+        const fonte = $("#a-fonte", v).value;
+        const pianoScelto = piani.find((p) => p.codice === $("#a-piano", v).value) || {};
+        if (fonte !== "foto" && !pianoScelto.contenuti_automatici) throw new Error("I contenuti automatici sono dal piano Plus in su.");
         await A.aggiornaCliente(id, { piano: $("#a-piano", v).value, profili_extra: extra, stato: nuovoStato, avvio: $("#a-avvio", v).value,
           rinnovo_il: $("#a-rinnovo", v).value || null, note_interne: $("#a-note", v).value.trim() || null });
+        if (fonte !== (imp.fonte_contenuti || "foto")) await A.aggiornaImpostazioni(id, { fonte_contenuti: fonte });
         toast("Salvato"); k.mostra();
       }));
       $$("[data-contenuto]", v).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
@@ -227,7 +233,7 @@
     function postAdmin(p) {
       const img = (p.media_paths || [])[0];
       const url = img ? urlFirmato(img) : "";
-      const modificabile = ["da_creare", "serve_foto", "in_creazione", "da_approvare", "modifica_richiesta", "approvato"].includes(p.stato);
+      const modificabile = ["da_creare", "serve_foto", "in_creazione", "da_approvare", "modifica_richiesta", "approvato"].includes(p.stato) && p.origine !== "esterno";
       return `<div class="post-admin">
         <div class="mini" style="${url ? `background-image:url('${esc(url)}')` : ""}">${url ? "" : "—"}</div>
         <div class="testi"><div class="riga spazio"><b>${esc(dataBreve(p.uscita_il))} · ${esc(ora(p.uscita_il))}</b>${statoPost(p.stato)}</div>
@@ -235,6 +241,7 @@
           ${p.testo ? `<div class="piccolo-testo anteprima-testo">${esc(p.testo.slice(0, 220))}${p.testo.length > 220 ? "…" : ""}</div>` : ""}
           ${p.richiesta_modifica && p.stato === "modifica_richiesta" ? `<div class="piccolo-testo" style="color:var(--arancio-scuro)">Modifica chiesta: “${esc(p.richiesta_modifica)}”</div>` : ""}
           ${p.errore ? `<div class="piccolo-testo" style="color:var(--rosso)">${esc(p.errore)}</div>` : ""}
+          ${p.origine === "esterno" ? `<div class="piccolo-testo">Dal flusso attuale di Flowline: si approva e si pubblica lì (email delle 9:20).</div>` : ""}
           ${modificabile ? `<div class="azioni" style="margin-top:6px">
             ${p.stato === "da_approvare" ? `<button class="btn piccolo verde" data-post-az="approva" data-post="${esc(p.id)}">Approva per il cliente</button>` : ""}
             ${p.stato === "approvato" ? `<button class="btn piccolo" data-post-az="riapri" data-post="${esc(p.id)}">Rimetti da approvare</button>` : ""}

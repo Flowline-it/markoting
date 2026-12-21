@@ -295,3 +295,8 @@ details summary { cursor: pointer; }
 input[type=number], input[type=date] { width: 100%; border: 1px solid var(--bordo); border-radius: 10px; padding: 11px 13px; background: var(--bianco); min-height: 44px; }
 .griglia > * { min-width: 0; }
 @media (min-width: 700px) { .prossimo { grid-template-columns: minmax(150px, 1fr) minmax(0, 1.6fr) auto; } }
+.lista-fonti { display: grid; gap: 8px; }
+.fonte { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--bordo); border-radius: 12px; background: var(--bianco); cursor: pointer; }
+.fonte input { margin-top: 4px; accent-color: var(--arancio); width: 18px; height: 18px; flex: none; }
+.fonte:has(input:checked) { border-color: var(--arancio); background: var(--arancio-chiaro); }
+.fonte.spenta { opacity: .55; cursor: not-allowed; }

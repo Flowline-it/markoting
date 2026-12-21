@@ -170,7 +170,7 @@
       // ---- pannello Flowline (le regole del database danno accesso solo agli admin)
       admin: {
         async clienti() { return ok(await sb.from("clienti").select("*, piani(*), profili_social(id, piattaforma, stato), utenti(email)").order("creato_il", { ascending: false })); },
-        async postPeriodo(da, a) { return ok(await sb.from("post").select("id, cliente_id, stato, uscita_il, titolo, tema").gte("uscita_il", da.toISOString()).lt("uscita_il", a.toISOString()).order("uscita_il")); },
+        async postPeriodo(da, a) { return ok(await sb.from("post").select("id, cliente_id, stato, uscita_il, titolo, tema, origine").gte("uscita_il", da.toISOString()).lt("uscita_il", a.toISOString()).order("uscita_il")); },
         async avvisi(soloAperti) {
           let q = sb.from("avvisi").select("*, clienti(nome)").order("creato_il", { ascending: false }).limit(200);
           if (soloAperti) q = q.eq("risolto", false);
@@ -192,6 +192,7 @@
         async post(id, da, a) { return ok(await sb.from("post").select("*").eq("cliente_id", id).gte("uscita_il", da.toISOString()).lt("uscita_il", a.toISOString()).order("uscita_il")); },
         async aggiornaCliente(id, patch) { return ok(await sb.from("clienti").update(patch).eq("id", id).select("*, piani(*)").single()); },
         async aggiornaPost(id, patch) { return ok(await sb.from("post").update(patch).eq("id", id).select().single()); },
+        async aggiornaImpostazioni(id, patch) { return ok(await sb.from("impostazioni").update(patch).eq("cliente_id", id).select().single()); },
         async aggiornaContenuto(id, patch) { return ok(await sb.from("contenuti").update(patch).eq("id", id).select().single()); },
         async nuovoCliente(dati) { return await funzione("admin_nuovo_cliente", dati); },
         async linkAccesso(email) { return (await funzione("admin_link_accesso", { email })).link; },
@@ -217,9 +218,9 @@
   const vai = (p) => { if (location.hash !== "#/" + p) location.hash = "#/" + p; else mostra(); };
   window.addEventListener("hashchange", () => mostra());
 
-  function urlFirmato(path) { return S.cacheUrl[path] || ""; }
+  function urlFirmato(path) { return /^https?:\/\//.test(path || "") ? path : S.cacheUrl[path] || ""; }
   async function preparaUrl(paths) {
-    const mancanti = [...new Set(paths.filter((p) => p && !S.cacheUrl[p]))];
+    const mancanti = [...new Set(paths.filter((p) => p && !/^https?:\/\//.test(p) && !S.cacheUrl[p]))];
     if (!mancanti.length) return;
     try { Object.assign(S.cacheUrl, await api.urlFirmati(mancanti)); } catch (e) { console.warn(e); }
   }
@@ -394,7 +395,7 @@
   async function aggiornaContatore() {
     try {
       const lista = await api.postDaVedere();
-      const n = lista.filter((x) => x.stato === "da_approvare").length;
+      const n = lista.filter((x) => x.stato === "da_approvare" && x.origine !== "esterno").length;
       if (n !== S._daApprovare) { S._daApprovare = n; $$('a[href="#/approva"]').forEach((a) => { const v = a.querySelector(".pallino"); if (v) v.remove(); if (n) a.insertAdjacentHTML("beforeend", `<span class="pallino">${n}</span>`); }); }
     } catch (_) { /* il contatore non è essenziale */ }
   }
@@ -416,7 +417,7 @@
     const oggi = new Date(); oggi.setHours(0, 0, 0, 0);
     const fra = new Date(oggi); fra.setDate(fra.getDate() + 14);
     const [prossimi, daVedere, cont] = await Promise.all([api.post(oggi, fra), api.postDaVedere(), api.contenuti()]);
-    const daApp = daVedere.filter((x) => x.stato === "da_approvare");
+    const daApp = daVedere.filter((x) => x.stato === "da_approvare" && x.origine !== "esterno");
     const pronte = cont.filter((c) => c.stato === "da_usare" || c.stato === "da_analizzare").length;
     const nome = (S.imp && S.imp.referente) || S.cliente.nome;
     const passi = passiAvvio(a); const fatti = passi.filter((x) => x.fatto).length;
@@ -619,13 +620,17 @@
   async function passoFoto(box, indietro) {
     S.avvio = await api.statoAvvio();
     const n = S.avvio.foto || 0;
-    box.innerHTML = `<h2>Le prime foto</h2>
-      <p>Carica 10–15 foto belle e varie: piatti, locale, persone, dettagli. Più materiale ci dai, più i post vi somigliano.</p>
+    const senzaFoto = (S.imp.fonte_contenuti || "foto") !== "foto";
+    box.innerHTML = `<h2>${senzaFoto ? "Contenuti e prime foto" : "Le prime foto"}</h2>
+      ${formFonte(S.imp)}<button class="btn piccolo" id="salva-fonte">Salva la scelta</button><div class="separatore"></div>
+      <p>${senzaFoto ? "Le foto non sono obbligatorie, ma se ne hai qualcuna (lavori, team, prodotti) caricale: i post vengono più veri." : "Carica 10–15 foto belle e varie: piatti, locale, persone, dettagli. Più materiale ci dai, più i post vi somigliano."}</p>
       <div class="barra-progresso" style="margin:8px 0 6px"><div style="width:${Math.min(n, 10) * 10}%"></div></div>
-      <p class="piccolo-testo">${n} caricat${n === 1 ? "a" : "e"} · ${n >= 10 ? "ottimo!" : n >= 5 ? "bastano per partire, meglio arrivare a 10" : "ne servono almeno 5 per partire"}</p>
+      <p class="piccolo-testo">${n} caricat${n === 1 ? "a" : "e"} · ${n >= 10 ? "ottimo!" : n >= 5 ? "bastano per partire, meglio arrivare a 10" : senzaFoto ? "facoltative" : "ne servono almeno 5 per partire"}</p>
       <div id="carica-box"></div>
-      <div class="azioni"><button class="btn" id="ind">Indietro</button><button class="btn primario" id="fine" ${n >= 5 ? "" : "disabled"}>Ho finito, partiamo!</button></div>`;
+      <div class="azioni"><button class="btn" id="ind">Indietro</button><button class="btn primario" id="fine" ${n >= 5 || senzaFoto ? "" : "disabled"}>Ho finito, partiamo!</button></div>`;
     zonaCarica($("#carica-box", box), () => passoFoto(box, indietro));
+    attivaFonte(box);
+    $("#salva-fonte", box).addEventListener("click", (e) => conAttesa(e.currentTarget, async () => { S.imp = await api.salvaImpostazioni(leggiFonte(box)); toast("Salvato"); passoFoto(box, indietro); }));
     $("#ind", box).addEventListener("click", indietro);
     $("#fine", box).addEventListener("click", (e) => conAttesa(e.currentTarget, async () => {
       await api.completaConfigurazione();
@@ -633,6 +638,33 @@
       toast("Fatto! Prepariamo il tuo primo piano editoriale.");
       vai("home");
     }));
+  }
+
+  // ------------------------------------------------------------------ da dove partono i post
+  const FONTI = [
+    ["foto", "Dalle mie foto", "Carichi foto e video, noi ne facciamo i post."],
+    ["misto", "Foto più grafiche automatiche", "Usiamo le tue foto; quando mancano creiamo grafiche (consigli, novità, eventi) col tuo stile."],
+    ["automatici", "Solo contenuti automatici", "Non devi caricare niente: i post nascono dai temi che scegliamo insieme e dalle fonti che ci indichi."],
+  ];
+  function formFonte(i) {
+    const ok = !!(S.avvio && S.avvio.automatici_nel_piano) || !!(S.cliente.piani && S.cliente.piani.contenuti_automatici);
+    const f = i.fonte_contenuti || "foto";
+    return `<div class="campo"><span class="titolo-campo">Da dove partono i post</span>
+      <div class="lista-fonti">${FONTI.map(([k, t, d]) => `<label class="fonte ${k !== "foto" && !ok ? "spenta" : ""}"><input type="radio" name="fonte" value="${k}" ${f === k ? "checked" : ""} ${k !== "foto" && !ok ? "disabled" : ""}>
+        <span><b>${esc(t)}</b><br><span class="piccolo-testo">${esc(d)}${k !== "foto" && !ok ? " · dal piano Plus" : ""}</span></span></label>`).join("")}</div></div>
+      <div class="campo ${f === "foto" ? "nascosto" : ""}" id="box-temi"><label for="f-temi">Di cosa parliamo</label>
+        <p class="aiuto">Argomenti, prodotti, servizi, ricorrenze, link al tuo sito o al blog: ci servono per i post che non partono da una foto.</p>
+        <textarea id="f-temi" maxlength="2000" placeholder="Es. i nostri servizi, consigli per i clienti, novità del mese, il blog www.…">${esc(i.temi_automatici || "")}</textarea></div>`;
+  }
+  function attivaFonte(box) {
+    $$('input[name="fonte"]', box).forEach((r) => r.addEventListener("change", () => { const t = $("#box-temi", box); if (t) t.classList.toggle("nascosto", r.value === "foto" || !r.checked); }));
+  }
+  function leggiFonte(box) {
+    const r = $('input[name="fonte"]:checked', box);
+    const fonte = r ? r.value : "foto";
+    const temi = ($("#f-temi", box) || { value: "" }).value.trim();
+    if (fonte !== "foto" && temi.length < 10 && !(S.imp && S.imp.descrizione)) throw new Error("Scrivi di cosa vuoi parlare nei post automatici.");
+    return { fonte_contenuti: fonte, temi_automatici: temi || null };
   }
 
   // ------------------------------------------------------------------ carica
@@ -754,7 +786,8 @@
   }
   function htmlPost(p, conAzioni) {
     const auto = !!(S.imp && S.imp.approvazione_auto);
-    const modificabile = MODIFICABILE.includes(p.stato);
+    const esterno = p.origine === "esterno";
+    const modificabile = MODIFICABILE.includes(p.stato) && !esterno;
     return `<article class="post" data-id="${esc(p.id)}">${htmlMedia(p)}
       <div class="corpo">
         <div class="riga spazio"><span class="quando">${esc(dataLunga(p.uscita_il))} · ${esc(ora(p.uscita_il))}</span>${statoPost(p.stato)}</div>
@@ -771,6 +804,7 @@
             <textarea maxlength="2000" placeholder="Es. togli il prezzo, usa la foto del forno, tono più allegro"></textarea></div>
             <button class="btn primario" data-az="invia-modifica">Invia la richiesta</button></div>` : ""}
         ${p.stato === "serve_foto" ? `<a class="btn primario" href="#/carica" style="align-self:flex-start">Carica una foto</a>` : ""}
+        ${esterno ? `<p class="piccolo-testo" style="margin:0">Arriva dal flusso di ${esc(C.nome === "Markoting" ? "Flowline" : C.nome)} (${esc(p.tema || "contenuti automatici")}): approvazione e pubblicazione si gestiscono lì.</p>` : ""}
       </div></article>`;
   }
   function attivaPost(el, lista, aggiorna) {
@@ -816,8 +850,8 @@
   async function paginaApprova(v) {
     const lista = await api.postDaVedere();
     await preparaUrl(lista.flatMap((p) => p.media_paths || []));
-    const daApp = lista.filter((p) => p.stato === "da_approvare");
-    const altri = lista.filter((p) => p.stato !== "da_approvare");
+    const daApp = lista.filter((p) => p.stato === "da_approvare" && p.origine !== "esterno");
+    const altri = lista.filter((p) => !daApp.includes(p));
     const auto = !!(S.imp && S.imp.approvazione_auto);
     v.innerHTML = `
       <div class="testata"><div><h1>Approva i post</h1>
@@ -837,6 +871,7 @@
       <div class="testata"><h1>Impostazioni</h1></div>
       <section class="scheda" id="s-locale"><h2>Il tuo locale</h2>${formLocale(S.imp, S.cliente)}<button class="btn primario" data-salva="locale">Salva</button></section>
       <section class="scheda" id="s-tono"><h2>Tono e orari</h2>${formTono(S.imp)}<button class="btn primario" data-salva="tono">Salva</button></section>
+      <section class="scheda" id="s-fonte"><h2>Contenuti</h2>${formFonte(S.imp)}<button class="btn primario" data-salva="fonte">Salva</button></section>
       <section class="scheda" id="s-kit"><h2>Logo e colori</h2>${formKit(S.imp)}<button class="btn primario" data-salva="kit">Salva</button></section>
       <section class="scheda" id="s-social"><h2>Profili social</h2><div id="box-social">${listaSocial(true)}</div></section>
       <section class="scheda" id="s-approvazione"><h2>Approvazione e avvisi</h2>
@@ -849,7 +884,7 @@
           <div class="campo"><label for="f-wa">Numero WhatsApp</label><input id="f-wa" type="tel" value="${esc(S.imp.whatsapp_avvisi || "")}" placeholder="+39 …"></div>
         </div>
         <button class="btn primario" data-salva="avvisi">Salva</button></section>`;
-    attivaTonoAltro($("#s-tono", v)); attivaLogo($("#s-kit", v));
+    attivaTonoAltro($("#s-tono", v)); attivaLogo($("#s-kit", v)); attivaFonte($("#s-fonte", v));
     const ricaricaSocial = () => { $("#box-social", v).innerHTML = listaSocial(true); attivaSocial($("#box-social", v), ricaricaSocial); };
     attivaSocial($("#box-social", v), ricaricaSocial);
     $$("[data-salva]", v).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
@@ -857,6 +892,7 @@
       if (k === "locale") await salvaLocale();
       if (k === "tono") S.imp = await api.salvaImpostazioni(leggiTono($("#s-tono", v)));
       if (k === "kit") await salvaKit($("#s-kit", v));
+      if (k === "fonte") S.imp = await api.salvaImpostazioni(leggiFonte($("#s-fonte", v)));
       if (k === "avvisi") {
         const via = $("#f-avvisi", v).value, wa = $("#f-wa", v).value.trim(), em = $("#f-email-avv", v).value.trim();
         if (via !== "email" && !/^\+?[0-9 ]{8,16}$/.test(wa)) throw new Error("Scrivi un numero WhatsApp valido.");
@@ -881,6 +917,7 @@
     const descrizione = (p) => [
       p.post_settimana ? `${p.post_settimana} post a settimana` : `Post senza limite fisso (fino a ${p.post_max_giorno} al giorno)`,
       "Piano editoriale ogni mese",
+      p.contenuti_automatici ? "Post anche senza foto: contenuti automatici" : "Post dalle tue foto",
       p.approvazione_auto ? "Approvazione automatica" : "Approvi tu ogni post",
       `${p.profili_inclusi} profil${p.profili_inclusi === 1 ? "o" : "i"} social inclus${p.profili_inclusi === 1 ? "o" : "i"}`];
     v.innerHTML = `
