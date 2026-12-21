@@ -9,11 +9,11 @@
 
   // ------------------------------------------------------------------ costanti
   const SETTORI = ["Ristorante", "Pizzeria", "Bar o caffetteria", "Pasticceria o panificio", "Gelateria", "Negozio",
-    "Parrucchiere o estetica", "Palestra o studio", "Hotel o B&B", "Altro"];
+    "Parrucchiere o estetica", "Palestra o studio", "Hotel o B&B", "Servizi alle imprese", "Altro"];
   const TONI = [
     ["amichevole", "Amichevole e alla mano"], ["caldo", "Caldo e familiare"], ["simpatico", "Simpatico e ironico"],
     ["elegante", "Elegante e curato"], ["professionale", "Professionale e chiaro"]];
-  const ORARI = [["09:00", "Mattina"], ["11:30", "Prima di pranzo"], ["15:00", "Pomeriggio"], ["18:30", "Prima di cena"], ["21:00", "Dopocena"]];
+  const ORARI = [["09:00", "Mattina"], ["11:30", "Prima di pranzo"], ["13:00", "Ora di pranzo"], ["15:00", "Pomeriggio"], ["18:00", "Fine giornata"], ["18:30", "Prima di cena"], ["21:00", "Dopocena"]];
   const STILI = [["pulito", "Pulito e luminoso"], ["caldo", "Caldo e rustico"], ["colorato", "Colorato e vivace"], ["elegante", "Scuro ed elegante"]];
   const SOCIAL = {
     instagram: { nome: "Instagram", sigla: "IG", colore: "linear-gradient(135deg,#F58529,#DD2A7B,#8134AF)" },
