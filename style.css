@@ -300,3 +300,7 @@ input[type=number], input[type=date] { width: 100%; border: 1px solid var(--bord
 .fonte input { margin-top: 4px; accent-color: var(--arancio); width: 18px; height: 18px; flex: none; }
 .fonte:has(input:checked) { border-color: var(--arancio); background: var(--arancio-chiaro); }
 .fonte.spenta { opacity: .55; cursor: not-allowed; }
+.cal { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal .g { min-width: 0; }
+.post .media { align-self: start; }
+.post .media .slide { aspect-ratio: 4 / 5; }
