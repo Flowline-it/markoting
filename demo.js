@@ -19,6 +19,7 @@
     ];
     const conf = new URLSearchParams(location.search).get("demo");
     const nuovo = conf === "nuovo";
+    const amministratore = conf === "admin";
     const db = {
       utente: { id: "demo-utente", email: "mario@pizzeriadamario.it" },
       cliente: { id: CID, nome: "Pizzeria Da Mario", settore: nuovo ? null : "Pizzeria", citta: nuovo ? null : "Padova", piano: "base", profili_extra: 0,
@@ -72,7 +73,7 @@
       suCambioAccesso() {},
       async entra() { await pausa(400); sessionStorage.removeItem("mk-demo-uscito"); sessione = db.utente; setTimeout(() => location.reload(), 900); },
       async esci() { sessione = null; sessionStorage.setItem("mk-demo-uscito", "1"); },
-      async caricaTutto() { await pausa(); return { utente: { id: db.utente.id, ruolo: "cliente", cliente_id: CID }, cliente: copia({ ...db.cliente, piani: piano() }), impostazioni: copia(db.imp), profili: copia(db.profili), avvio: statoAvvio() }; },
+      async caricaTutto() { await pausa(); return { utente: { id: db.utente.id, ruolo: amministratore ? "admin" : "cliente", cliente_id: CID }, admin: amministratore, cliente: copia({ ...db.cliente, piani: piano() }), impostazioni: copia(db.imp), profili: copia(db.profili), avvio: statoAvvio() }; },
       async piani() { await pausa(); return copia(piani); },
       async statoAvvio() { return statoAvvio(); },
       async aggiornaAttivita(nome, settore, citta) { await pausa(); Object.assign(db.cliente, { nome, settore: settore || null, citta: citta || null }); },
@@ -115,7 +116,58 @@
       },
       async verificaCollegamenti() { await pausa(); return copia(db.profili); },
       async scollega(id) { await pausa(); const p = db.profili.find((x) => x.id === id); if (p) p.stato = "scollegato"; },
+      admin: creaAdmin(),
     };
+
+    // ---------------------------------------------------------------- pannello Flowline (demo)
+    function creaAdmin() {
+      const giorni = (n) => new Date(Date.now() - n * 864e5).toISOString();
+      const altri = [
+        { id: "c-bar", nome: "Bar Centrale", settore: "Bar o caffetteria", citta: "Vicenza", piano: "plus", profili_extra: 0, stato: "attivo", avvio: "completato", creato_il: giorni(40), ultimo_caricamento_il: giorni(18), email: "bar@centrale.it",
+          profili: [["instagram", "collegato"], ["facebook", "da_ricollegare"]], post: [[1, "approvato", "Colazione del sabato"], [-1, "errore", "Aperitivo"], [3, "approvato", "Nuove brioche"]] },
+        { id: "c-gel", nome: "Gelateria Polo", settore: "Gelateria", citta: "Treviso", piano: "base", profili_extra: 0, stato: "in_prova", avvio: "configurazione", creato_il: giorni(2), ultimo_caricamento_il: null, email: "ciao@gelateriapolo.it", profili: [], post: [] },
+        { id: "c-par", nome: "Studio Capelli Anna", settore: "Parrucchiere o estetica", citta: "Padova", piano: "pro", profili_extra: 1, stato: "pagamento_non_riuscito", avvio: "completato", creato_il: giorni(90), ultimo_caricamento_il: giorni(4), email: "anna@studiocapelli.it",
+          profili: [["instagram", "collegato"], ["facebook", "collegato"], ["tiktok", "collegato"], ["googlebusiness", "collegato"]], post: [[0, "da_approvare", "Colore di stagione"], [2, "programmato", "Prima e dopo"]] },
+      ].map((c) => ({ ...c, piani: piani.find((p) => p.codice === c.piano) }));
+      const postAltri = [];
+      altri.forEach((c) => c.post.forEach(([d, stato, titolo], k) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(12, 0, 0, 0);
+        postAltri.push({ id: c.id + "-p" + k, cliente_id: c.id, uscita_il: x.toISOString(), titolo, tema: titolo, testo: "Testo di prova per " + titolo + ".", media_paths: [], piattaforme: ["instagram"], stato, errore: stato === "errore" ? "Instagram ha rifiutato la pubblicazione: account da ricollegare." : null }); }));
+      const avvisi = [
+        { id: 1, cliente_id: "c-bar", tipo: "profilo", livello: "critico", testo: "Facebook va ricollegato: i post lì non escono.", risolto: false, creato_il: giorni(1) },
+        { id: 2, cliente_id: "c-par", tipo: "pagamento", livello: "critico", testo: "Pagamento di dicembre non riuscito.", risolto: false, creato_il: giorni(2) },
+        { id: 3, cliente_id: "c-gel", tipo: "avvio", livello: "info", testo: "Nuovo cliente: Gelateria Polo (piano base). Avvio da completare.", risolto: false, creato_il: giorni(2) },
+        { id: 4, cliente_id: "c-bar", tipo: "caricamenti", livello: "attenzione", testo: "Nessuna foto nuova da 18 giorni.", risolto: true, creato_il: giorni(5) },
+      ];
+      const tutti = () => [{ ...db.cliente, piani: piano(), profili_social: db.profili, utenti: [{ email: db.utente.email }] },
+        ...altri.map((c) => ({ ...c, profili_social: c.profili.map(([p, st], i) => ({ id: c.id + i, piattaforma: p, stato: st, nome_visualizzato: "@" + c.nome.toLowerCase().replace(/\s+/g, ""), collegato_il: c.creato_il })), utenti: [{ email: c.email }] }))];
+      const trova = (id) => tutti().find((c) => c.id === id);
+      const tuttiPost = () => [...db.post, ...postAltri];
+      return {
+        async clienti() { await pausa(); return copia(tutti()); },
+        async postPeriodo(da, a) { await pausa(); return copia(tuttiPost().filter((p) => new Date(p.uscita_il) >= da && new Date(p.uscita_il) < a)); },
+        async avvisi(soloAperti) { await pausa(); return copia(avvisi.filter((x) => !soloAperti || !x.risolto).map((x) => ({ ...x, clienti: { nome: (trova(x.cliente_id) || {}).nome } }))); },
+        async risolviAvviso(id) { await pausa(); const x = avvisi.find((y) => String(y.id) === String(id)); if (x) { x.risolto = true; } },
+        async cliente(id) {
+          await pausa(); const c = trova(id); if (!c) throw new Error("Cliente non trovato");
+          const imp = id === CID ? db.imp : { tono: c.avvio === "completato" ? "amichevole" : null, descrizione: c.avvio === "completato" ? "Locale di prova della demo." : null, kit: {}, approvazione_auto: c.piani.approvazione_auto, avvisi_via: "email", email_avvisi: c.email, scadenza_approvazione: "11:00:00" };
+          return copia({ cliente: c, impostazioni: imp, profili: c.profili_social, pagamenti: id === CID ? db.pagamenti : [], avvisi: avvisi.filter((x) => x.cliente_id === id),
+            eventi: [{ id: 1, fonte: "app", tipo: "nuovo_cliente", ricevuto_il: c.creato_il }] });
+        },
+        async contenuti(id) { await pausa(); return id === CID ? copia(db.contenuti) : []; },
+        async post(id, da, a) { await pausa(); return copia(tuttiPost().filter((p) => p.cliente_id === id && new Date(p.uscita_il) >= da && new Date(p.uscita_il) < a)).sort((x, y) => x.uscita_il.localeCompare(y.uscita_il)); },
+        async aggiornaCliente(id, patch) { await pausa(); const c = id === CID ? db.cliente : altri.find((x) => x.id === id); Object.assign(c, patch); if (patch.piano) c.piani = piani.find((p) => p.codice === patch.piano); return copia(c); },
+        async aggiornaPost(id, patch) { await pausa(); const p = tuttiPost().find((x) => x.id === id); Object.assign(p, patch); return copia(p); },
+        async aggiornaContenuto(id, patch) { await pausa(); const x = db.contenuti.find((y) => y.id === id); Object.assign(x, patch); return copia(x); },
+        async nuovoCliente(dati) {
+          await pausa(600); const id = "c-" + Math.random().toString(36).slice(2, 7);
+          altri.unshift({ id, nome: dati.nome, settore: dati.settore || null, citta: dati.citta || null, piano: dati.piano, profili_extra: dati.profili_extra || 0, stato: "in_prova", avvio: "configurazione",
+            creato_il: new Date().toISOString(), ultimo_caricamento_il: null, email: dati.email, profili: [], post: [], piani: piani.find((p) => p.codice === dati.piano) });
+          avvisi.unshift({ id: Date.now(), cliente_id: id, tipo: "avvio", livello: "info", testo: `Nuovo cliente: ${dati.nome} (piano ${dati.piano}). Avvio da completare.`, risolto: false, creato_il: new Date().toISOString() });
+          return { ok: true, nuovo: true, cliente_id: id, zernio_profile_id: "demo-profilo", email_inviata: dati.invia_email };
+        },
+        async linkAccesso(email) { await pausa(); return location.origin + location.pathname + "?demo#accesso-di-prova-per-" + encodeURIComponent(email); },
+      };
+    }
   }
   window.MarkotingDemo = { creaApi };
 })();

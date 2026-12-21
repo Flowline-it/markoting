@@ -18,3 +18,7 @@ impostazioni e abbonamento.
 | `config.js` | indirizzo Supabase, chiave pubblicabile, email di assistenza |
 | `app.js` | tutte le schermate e il collegamento a Supabase |
 | `demo.js` | dati di prova per la modalità demo |
+
+## Pannello Flowline
+Gli utenti con ruolo `admin` (oggi info@flowline.it) vedono il **Pannello Flowline** su `#/admin`: panoramica (clienti, incasso, costo Zernio, avvisi, post), elenco clienti con filtri, scheda cliente (abbonamento, post, foto, stile, social, avvisi, pagamenti, link di accesso), avvisi e creazione di un nuovo cliente (passa dal flusso n8n "Markoting: nuovo cliente").
+Demo del pannello: `?demo=admin`. File: `admin.js`.

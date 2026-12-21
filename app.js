@@ -69,6 +69,9 @@
     impostazioni: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
     abbonamento: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>',
     altro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
+    clienti: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
+    avvisi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+    nuovo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
   };
 
   // ------------------------------------------------------------------ dati (Supabase)
@@ -108,7 +111,7 @@
           sb.from("profili_social").select("*").eq("cliente_id", clienteId).order("collegato_il").then(ok),
           sb.rpc("stato_avvio").then(ok),
         ]);
-        return { utente: u, cliente, impostazioni: imp, profili, avvio };
+        return { utente: u, admin: u.ruolo === "admin", cliente, impostazioni: imp, profili, avvio };
       },
       async piani() { return ok(await sb.from("piani").select("*").eq("attivo", true).order("prezzo_mensile")); },
       async statoAvvio() { return ok(await sb.rpc("stato_avvio")); },
@@ -164,6 +167,35 @@
       },
       async verificaCollegamenti() { return (await funzione("verifica_collegamenti")).profili; },
       async scollega(id) { await funzione("scollega", { profilo_id: id }); },
+      // ---- pannello Flowline (le regole del database danno accesso solo agli admin)
+      admin: {
+        async clienti() { return ok(await sb.from("clienti").select("*, piani(*), profili_social(id, piattaforma, stato), utenti(email)").order("creato_il", { ascending: false })); },
+        async postPeriodo(da, a) { return ok(await sb.from("post").select("id, cliente_id, stato, uscita_il, titolo, tema").gte("uscita_il", da.toISOString()).lt("uscita_il", a.toISOString()).order("uscita_il")); },
+        async avvisi(soloAperti) {
+          let q = sb.from("avvisi").select("*, clienti(nome)").order("creato_il", { ascending: false }).limit(200);
+          if (soloAperti) q = q.eq("risolto", false);
+          return ok(await q);
+        },
+        async risolviAvviso(id) { ok(await sb.from("avvisi").update({ risolto: true, risolto_il: new Date().toISOString() }).eq("id", id)); },
+        async cliente(id) {
+          const [cliente, impostazioni, profili, pagamenti, avvisi, eventi] = await Promise.all([
+            sb.from("clienti").select("*, piani(*), utenti(email, nome, ruolo)").eq("id", id).single().then(ok),
+            sb.from("impostazioni").select("*").eq("cliente_id", id).maybeSingle().then(ok),
+            sb.from("profili_social").select("*").eq("cliente_id", id).order("collegato_il").then(ok),
+            sb.from("pagamenti").select("*").eq("cliente_id", id).order("creato_il", { ascending: false }).limit(24).then(ok),
+            sb.from("avvisi").select("*").eq("cliente_id", id).order("creato_il", { ascending: false }).limit(50).then(ok),
+            sb.from("eventi").select("*").eq("cliente_id", id).order("ricevuto_il", { ascending: false }).limit(30).then(ok),
+          ]);
+          return { cliente, impostazioni, profili, pagamenti, avvisi, eventi };
+        },
+        async contenuti(id) { return ok(await sb.from("contenuti").select("*").eq("cliente_id", id).order("caricato_il", { ascending: false }).limit(200)); },
+        async post(id, da, a) { return ok(await sb.from("post").select("*").eq("cliente_id", id).gte("uscita_il", da.toISOString()).lt("uscita_il", a.toISOString()).order("uscita_il")); },
+        async aggiornaCliente(id, patch) { return ok(await sb.from("clienti").update(patch).eq("id", id).select("*, piani(*)").single()); },
+        async aggiornaPost(id, patch) { return ok(await sb.from("post").update(patch).eq("id", id).select().single()); },
+        async aggiornaContenuto(id, patch) { return ok(await sb.from("contenuti").update(patch).eq("id", id).select().single()); },
+        async nuovoCliente(dati) { return await funzione("admin_nuovo_cliente", dati); },
+        async linkAccesso(email) { return (await funzione("admin_link_accesso", { email })).link; },
+      },
     };
   }
 
@@ -207,11 +239,12 @@
     try {
       const d = await api.caricaTutto();
       if (!d.utente) return schermataNessunCliente();
-      if (d.admin) { S.admin = true; return schermataAdmin(); }
+      S.admin = !!d.admin;
+      if (S.admin && !d.cliente) { if (!inAdmin()) location.replace("#/admin"); return mostra(); }
       S.cliente = d.cliente; S.imp = d.impostazioni; S.profili = d.profili || []; S.avvio = d.avvio;
       const q = new URLSearchParams(location.search);
       if (q.has("collegato") || q.has("connected") || q.has("error")) return ritornoCollegamento(q);
-      if (!pagina()) location.replace("#/" + (S.cliente.avvio === "configurazione" ? "avvio" : "home"));
+      if (!pagina() && !(S.admin && inAdmin())) location.replace("#/" + (S.admin ? "admin" : S.cliente.avvio === "configurazione" ? "avvio" : "home"));
       mostra();
     } catch (e) { console.error(e); schermataErrore(e); }
   }
@@ -279,13 +312,16 @@
     const b = $("#esci-semplice"); if (b) b.addEventListener("click", async () => { await api.esci(); schermataAccesso(); });
   }
   const schermataNessunCliente = () => schermataSemplice("Accesso non collegato", `Questa email non è ancora collegata a un abbonamento. Scrivi a <a href="mailto:${esc(C.emailAssistenza)}">${esc(C.emailAssistenza)}</a> e sistemiamo subito.`, true);
-  const schermataAdmin = () => schermataSemplice("Ciao Flowline!", "Questo è l'accesso amministratore: il pannello Flowline è in preparazione. Per vedere l'area clienti entra con l'email di un cliente.", true);
   const schermataErrore = (e) => schermataSemplice("Qualcosa non ha funzionato", esc(messaggio(e)), false);
 
   // ------------------------------------------------------------------ guscio
   function daApprovare() { return S._daApprovare || 0; }
+  const partiHash = () => location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+  const inAdmin = () => partiHash()[0] === "admin";
+  let ADMIN = null;
   function mostra() {
-    if (!S.cliente) return;
+    if (S.admin && inAdmin()) return mostraAdmin(partiHash().slice(1));
+    if (!S.cliente) { if (S.admin) location.replace("#/admin"); return; }
     const p = pagina() || "home";
     const def = PAGINE[p];
     document.title = def.titolo + " · " + C.nome;
@@ -300,6 +336,7 @@
         <nav class="barra-lato" aria-label="Menu">
           <div class="marchio"><span class="m">M</span><span>${esc(C.nome)}<small>${esc(S.cliente.nome)}</small></span></div>
           ${voci.map((k) => voce(k)).join("")}
+          ${S.admin ? `<a href="#/admin" class="link-pannello">${ICONE.clienti}<span>Pannello Flowline</span></a>` : ""}
           <div class="fondo-lato">
             <div>${esc(S.utente.email || "")}</div>
             <button class="btn leggero piccolo" data-esci style="padding-left:0">Esci</button>
@@ -321,7 +358,39 @@
     aggiornaContatore();
     window.scrollTo(0, 0);
   }
-  async function esci() { await api.esci(); S.cliente = null; S.utente = null; history.replaceState(null, "", location.pathname + (DEMO ? "?demo" : "")); schermataAccesso(); }
+  // ------------------------------------------------------------------ pannello Flowline
+  function mostraAdmin(parti) {
+    if (!ADMIN) {
+      if (!window.MarkotingAdmin) { $("#app").innerHTML = '<div class="vuoto">Pannello non disponibile.</div>'; return; }
+      ADMIN = window.MarkotingAdmin({ api, S, $, $$, esc, euro, tag, toast, errore, conAttesa, dataBreve, dataLunga, ora, statoPost, SOCIAL, STATI_POST, preparaUrl, urlFirmato, vai, mostra });
+    }
+    const chiave = ADMIN.pagine[parti[0] || ""] ? parti[0] || "" : "";
+    const def = ADMIN.pagine[chiave];
+    document.title = def.titolo + " · Pannello " + C.nome;
+    const attiva = def.menu !== undefined ? def.menu : chiave;
+    const voce = (k2) => { const d = ADMIN.pagine[k2]; const on = attiva === k2;
+      return `<a href="#/admin${k2 ? "/" + k2 : ""}" class="${on ? "attivo" : ""}" ${on ? 'aria-current="page"' : ""}>${ICONE[d.icona]}<span>${d.titolo}</span></a>`; };
+    $("#app").innerHTML = bandaDemo() + `
+      <div class="guscio admin">
+        <nav class="barra-lato" aria-label="Menu Flowline">
+          <div class="marchio"><span class="m">M</span><span>${esc(C.nome)}<small>Pannello Flowline</small></span></div>
+          ${ADMIN.menu.map(voce).join("")}
+          ${S.cliente ? `<a href="#/home" class="link-pannello">${ICONE.home}<span>Area cliente · ${esc(S.cliente.nome)}</span></a>` : ""}
+          <div class="fondo-lato"><div>${esc(S.utente.email || "")}</div><button class="btn leggero piccolo" data-esci style="padding-left:0">Esci</button></div>
+        </nav>
+        <div>
+          <header class="mobile-testa"><div class="marchio"><span class="m">M</span><span>Pannello</span></div>
+            ${S.cliente ? '<a class="piccolo-testo" href="#/home">Area cliente →</a>' : '<button class="btn leggero piccolo" data-esci>Esci</button>'}</header>
+          <main class="contenuto" id="vista"><div class="vuoto"><span class="rotella"></span></div></main>
+        </div>
+        <nav class="nav-basso quattro" aria-label="Menu Flowline">${ADMIN.menu.map(voce).join("")}</nav>
+      </div>`;
+    $$("[data-esci]").forEach((b) => b.addEventListener("click", esci));
+    Promise.resolve(def.render($("#vista"), parti[1])).catch((e) => { errore(e); $("#vista").innerHTML = `<div class="vuoto">${esc(messaggio(e))}</div>`; });
+    window.scrollTo(0, 0);
+  }
+
+  async function esci() { await api.esci(); S.cliente = null; S.utente = null; S.admin = false; ADMIN = null; history.replaceState(null, "", location.pathname + (DEMO ? "?demo" : "")); schermataAccesso(); }
   async function aggiornaContatore() {
     try {
       const lista = await api.postDaVedere();
@@ -851,6 +920,7 @@
         <a class="social" href="#/impostazioni" style="text-decoration:none"><span class="ico" style="background:var(--inchiostro)">${ICONE.impostazioni}</span><div class="nome">Impostazioni</div></a>
         <a class="social" href="#/abbonamento" style="text-decoration:none"><span class="ico" style="background:var(--inchiostro)">${ICONE.abbonamento}</span><div class="nome">Abbonamento</div></a>
         ${S.cliente.avvio === "configurazione" ? `<a class="social" href="#/avvio" style="text-decoration:none"><span class="ico" style="background:var(--arancio)">${ICONE.home}</span><div class="nome">Configurazione guidata</div></a>` : ""}
+        ${S.admin ? `<a class="social" href="#/admin" style="text-decoration:none"><span class="ico" style="background:var(--arancio)">${ICONE.clienti}</span><div class="nome">Pannello Flowline</div></a>` : ""}
         <a class="social" href="mailto:${esc(C.emailAssistenza)}" style="text-decoration:none"><span class="ico" style="background:var(--grigio)">?</span><div class="nome">Assistenza<div class="piccolo-testo">${esc(C.emailAssistenza)}</div></div></a>
         <button class="social btn" data-esci style="justify-content:flex-start;font-weight:600;color:var(--rosso)">Esci</button>
       </div>
