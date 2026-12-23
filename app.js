@@ -814,7 +814,7 @@
           <span class="msg-ora">${esc(ora(m.creato_il))}</span></div>`;
         if (mie.length) html += `<div class="proposte">${mie.map(htmlProposta).join("")}</div>`;
       }
-      if (A.attesa) html += `<div class="msg lui"><div class="bolla scrive"><span></span><span></span><span></span> Preparo le proposte… ci vuole circa mezzo minuto.</div></div>`;
+      if (A.attesa) html += `<div class="msg lui"><div class="bolla scrive"><span></span><span></span><span></span> Preparo le proposte… ci vuole circa un minuto.</div></div>`;
       chat.innerHTML = html;
       $$("[data-sugg]", chat).forEach((b) => b.addEventListener("click", () => { area.value = SUGGERIMENTI[+b.dataset.sugg][2]; A.bozza = area.value; area.focus(); allunga(); }));
       $$("[data-scegli]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
@@ -824,6 +824,9 @@
       $$("[data-piano]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
         const d2 = await api.assistente("metti_piano", { proposta_id: b.dataset.piano });
         toast("Piano nel calendario"); await disegna(d2);
+      })));
+      $$("[data-riprova]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
+        await disegna(await api.assistente("riprova", { proposta_id: b.dataset.riprova }));
       })));
       $$("[data-scarta]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
         await api.assistente("scarta", { proposta_id: b.dataset.scarta });
@@ -887,6 +890,7 @@
     await disegna(await api.assistente("stato"));
   }
 
+  const A_ATTESA = () => !!(S.assist && S.assist.attesa);
   function htmlProposta(p) {
     const d = p.dati || {};
     if (p.tipo === "piano") {
@@ -900,11 +904,12 @@
     const url = urlFirmato(p.media_path);
     const quando = d.uscita ? new Date(d.uscita.replace(" ", "T")) : null;
     return `<div class="proposta scheda st-${p.stato}">
-      <button class="img" data-grande="${esc(p.id)}" style="${url ? `background-image:url('${esc(url)}')` : ""}" aria-label="Ingrandisci">${url ? "" : p.stato === "errore" ? "Grafica non riuscita" : '<span class="rotella"></span>'}</button>
+      <button class="img" data-grande="${esc(p.id)}" style="${url ? `background-image:url('${esc(url)}')` : ""}" aria-label="Ingrandisci">${url ? "" : p.stato === "errore" || !A_ATTESA() ? "Grafica non riuscita" : '<span class="rotella"></span>'}</button>
       <div class="corpo">
         <div class="riga spazio"><b>${esc(d.titolo_breve || NOMI_MODELLO[p.modello] || "Proposta")}</b>${p.stato === "scelta" ? tag("Nel calendario", "verde") : p.stato === "scartata" ? tag("Scartata", "") : ""}</div>
         ${quando && !isNaN(quando) ? `<div class="piccolo-testo">Uscita proposta: ${esc(dataLunga(quando))} alle ${esc(ora(quando))}</div>` : ""}
         <details><summary>Testo del post</summary><p class="didascalia">${esc(d.didascalia || "").replace(/\n/g, "<br>")}</p></details>
+        ${!url && p.stato !== "scartata" ? `<button class="btn piccolo" data-riprova="${esc(p.id)}">Riprova la grafica</button>` : ""}
         ${p.stato === "proposta" ? `<div class="azioni-prop">
           <button class="btn primario piccolo" data-scegli="${esc(p.id)}" ${url ? "" : "disabled"}>Scegli questa</button>
           <button class="btn piccolo" data-rifai="${esc(d.titolo_breve || NOMI_MODELLO[p.modello] || "")}">Cambia</button>

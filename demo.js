@@ -182,6 +182,7 @@
           A.messaggi.push({ id: ++A.n, ruolo: "assistente", testo: `Ho messo ${p.dati.voci.length} post nel calendario.`, allegati: [], creato_il: new Date().toISOString() });
           return pac();
         }
+        if (azione === "riprova") { await pausa(800); return pac(); }
         if (azione === "scarta") { const p = A.proposte.find((x) => x.id === extra.proposta_id); if (p) p.stato = "scartata"; return { ok: true }; }
         throw new Error("Azione sconosciuta");
       },
