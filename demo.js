@@ -6,6 +6,17 @@
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="800" height="800" fill="url(#g)"/><circle cx="620" cy="180" r="120" fill="rgba(255,255,255,.18)"/><circle cx="160" cy="660" r="180" fill="rgba(0,0,0,.12)"/><text x="60" y="700" font-family="Arial" font-size="58" font-weight="700" fill="#fff">${titolo}</text></svg>`;
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg).replace(/'/g, "%27");
   }
+  // grafica finta 4:5 per la demo dell'assistente
+  function provaGrafica(titolo, modello, c1, c2) {
+    const chiaro = modello === "avviso";
+    const ink = chiaro ? "#2C2C2C" : "#fff";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000"><rect width="800" height="1000" fill="${c1}"/>` +
+      (modello === "novita" ? `<rect width="800" height="560" fill="${c2}"/><circle cx="400" cy="280" r="170" fill="#F5D7A1"/><circle cx="400" cy="280" r="140" fill="#D35400"/><circle cx="350" cy="240" r="22" fill="#fff"/><circle cx="450" cy="300" r="22" fill="#fff"/><circle cx="380" cy="330" r="18" fill="#7B241C"/><circle cx="660" cy="560" r="90" fill="#141414"/><text x="660" y="578" text-anchor="middle" font-family="Arial" font-weight="800" font-size="52" fill="#fff">9 €</text><text x="50" y="680" font-family="Arial" font-weight="800" font-size="56" fill="#fff">PIZZA ZUCCA</text><text x="50" y="745" font-family="Arial" font-weight="800" font-size="56" fill="#fff">E SALSICCIA</text>`
+      : modello === "promo" ? `<circle cx="700" cy="80" r="260" fill="rgba(0,0,0,.12)"/><text x="400" y="430" text-anchor="middle" font-family="Arial" font-weight="900" font-size="190" fill="#fff">-20%</text><text x="400" y="530" text-anchor="middle" font-family="Arial" font-weight="800" font-size="44" fill="#fff">SU TUTTE LE PIZZE</text><rect x="250" y="860" width="300" height="64" rx="32" fill="#141414"/><text x="400" y="902" text-anchor="middle" font-family="Arial" font-weight="700" font-size="28" fill="#fff">SOLO SABATO</text>`
+      : `<rect width="800" height="16" fill="${c2}"/><rect y="984" width="800" height="16" fill="${c2}"/><text x="400" y="420" text-anchor="middle" font-family="Georgia" font-size="64" fill="${ink}">Da oggi in carta</text><text x="400" y="500" text-anchor="middle" font-family="Georgia" font-size="64" fill="${ink}">la pizza del mese</text>`) +
+      `<text x="400" y="${modello === "novita" ? 950 : 140}" text-anchor="middle" font-family="Arial" font-weight="700" font-size="30" fill="${ink}" opacity=".8">PIZZERIA DA MARIO</text></svg>`;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg).replace(/'/g, "%27");
+  }
   const pausa = (ms) => new Promise((r) => setTimeout(r, ms || 180));
   const copia = (x) => JSON.parse(JSON.stringify(x));
   const uuid = () => "d" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -34,7 +45,9 @@
         { id: 1, importo: 49, stato: "pagato", periodo_da: "2026-12-16", periodo_a: "2027-01-15", creato_il: "2026-12-16T09:00:00Z" },
         { id: 2, importo: 49, stato: "pagato", periodo_da: "2026-11-16", periodo_a: "2026-12-15", creato_il: "2026-11-16T09:00:00Z" }],
       file: {},
+      assist: { messaggi: [], proposte: [], n: 0, usati: 1 },
     };
+    const usoA = () => ({ usati: db.assist.usati, limite: { base: 5, plus: 12 }[db.cliente.piano] ?? null });
     const foto = [["Margherita", "#C0392B", "#E67E22"], ["Il forno", "#5D4037", "#D35400"], ["La sala", "#2C3E50", "#7F8C8D"], ["Impasto", "#E6B88A", "#A0522D"],
       ["Diavola", "#922B21", "#F39C12"], ["Dolci", "#AF7AC5", "#F5B7B1"], ["Il team", "#1F618D", "#48C9B0"], ["Dehors", "#1E8449", "#F4D03F"]];
     if (!nuovo) foto.forEach(([t, a, b], k) => {
@@ -122,6 +135,56 @@
       },
       async verificaCollegamenti() { await pausa(); return copia(db.profili); },
       async scollega(id) { await pausa(); const p = db.profili.find((x) => x.id === id); if (p) p.stato = "scollegato"; },
+      // ---- assistente (demo: risposte preparate, nessun modello vero)
+      async usoAssistente() { return usoA(); },
+      async assistente(azione, extra) {
+        const A = db.assist;
+        const pac = () => copia({ ok: true, messaggi: A.messaggi, proposte: A.proposte, allegati: db.contenuti.filter((c) => A.messaggi.some((m) => (m.allegati || []).includes(c.id))), uso: usoA() });
+        if (azione === "stato") { await pausa(); return pac(); }
+        if (azione === "scrivi") {
+          await pausa(2200);
+          const t = String(extra.testo || "");
+          A.messaggi.push({ id: ++A.n, ruolo: "utente", testo: t, allegati: extra.allegati || [], creato_il: new Date().toISOString() });
+          const fotoId = (extra.allegati || [])[0] || "c4";
+          if (/piano/i.test(t)) {
+            const m = { id: ++A.n, ruolo: "assistente", testo: "Ecco un piano per le prossime due settimane, con 3 post a settimana come prevede il tuo piano. Se ti va bene lo metto nel calendario.", allegati: [], creato_il: new Date().toISOString() };
+            A.messaggi.push(m);
+            const g = (d, o) => { const x = new Date(); x.setDate(x.getDate() + d); return [x.toISOString().slice(0, 10), o]; };
+            const voci = [[1, "11:30", "Dietro le quinte", "L'impasto del mattino", "Video breve delle mani che lavorano l'impasto.", "video", true], [3, "18:30", "Novità", "La pizza del mese", "Foto della pizza appena sfornata con il prezzo.", "immagine", true], [5, "11:30", "Recensione", "Dicono di noi", "Una recensione di Google in grafica.", "immagine", false], [8, "18:30", "Promo", "Martedì famiglia", "Bibita in omaggio per i bambini il martedì.", "immagine", false], [10, "11:30", "Il team", "Chi c'è dietro il bancone", "Foto del team con due righe su ognuno.", "carosello", true], [12, "18:30", "Evento", "Serata birre artigianali", "Annuncio della serata con data e orario.", "immagine", false]]
+              .map(([d, o, tema, titolo, idea, formato, sf]) => { const [data] = g(d); return { data, ora: o, tema, titolo, idea, formato, serve_foto: sf }; });
+            A.proposte.push({ id: "pp" + A.n, messaggio_id: m.id, tipo: "piano", modello: "piano", stato: "proposta", dati: { titolo: "Piano delle prossime due settimane", voci } });
+          } else {
+            const m = { id: ++A.n, ruolo: "assistente", testo: "Ti propongo tre versioni: una con la tua foto e il prezzo, una più grafica per la promo e una per le storie. Scegli quella che ti piace o dimmi cosa cambiare.", allegati: [], creato_il: new Date().toISOString() };
+            A.messaggi.push(m);
+            const dom = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+            [["Foto con prezzo", "novita", "#C0392B", "#E67E22"], ["Grafica della promo", "promo", "#C0392B", "#922B21"], ["Annuncio semplice", "avviso", "#FDF6EC", "#E6B88A"]].forEach(([tb, mod, a, b], k) => {
+              const path = `${CID}/proposte/demo-${A.n}-${k}.svg`;
+              db.file[path] = provaGrafica(tb, mod, a, b);
+              A.proposte.push({ id: "pr" + A.n + k, messaggio_id: m.id, tipo: "grafica", modello: mod, stato: "proposta", media_path: path,
+                dati: { titolo_breve: tb, foto_id: k === 0 ? fotoId : null, didascalia: "Da oggi la trovi in carta! 🍕\nCrema di zucca, salsiccia e fiordilatte: vieni ad assaggiarla.\n\n#pizzeria #padova #novità", uscita: `${dom} ${k === 1 ? "18:30" : "11:30"}` } });
+            });
+          }
+          return pac();
+        }
+        if (azione === "scegli") {
+          await pausa(500);
+          const u = usoA(); if (u.limite !== null && u.usati >= u.limite) throw new Error(`Questo mese hai già usato i ${u.limite} contenuti dell'assistente del tuo piano.`);
+          const p = A.proposte.find((x) => x.id === extra.proposta_id); p.stato = "scelta"; A.usati++;
+          const uscita = new Date(p.dati.uscita.replace(" ", "T"));
+          db.post.push({ id: "post-a" + A.n, cliente_id: CID, uscita_il: uscita.toISOString(), titolo: p.dati.titolo_breve, tema: p.modello, testo: p.dati.didascalia, formato: "immagine", media_paths: [p.media_path], piattaforme: ["instagram"], stato: "approvato", origine: "assistente" });
+          A.messaggi.push({ id: ++A.n, ruolo: "assistente", testo: `Fatto: «${p.dati.titolo_breve}» è nel calendario per ${uscita.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })} alle ${uscita.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}.`, allegati: [], creato_il: new Date().toISOString() });
+          return pac();
+        }
+        if (azione === "metti_piano") {
+          await pausa(500);
+          const p = A.proposte.find((x) => x.id === extra.proposta_id); p.stato = "scelta";
+          p.dati.voci.forEach((v, k) => db.post.push({ id: "post-pi" + A.n + k, cliente_id: CID, uscita_il: new Date(v.data + "T" + v.ora).toISOString(), titolo: v.titolo, tema: v.tema, testo: v.idea, formato: v.formato, media_paths: [], piattaforme: ["instagram"], stato: v.serve_foto ? "serve_foto" : "da_creare", origine: v.serve_foto ? "foto" : "grafica" }));
+          A.messaggi.push({ id: ++A.n, ruolo: "assistente", testo: `Ho messo ${p.dati.voci.length} post nel calendario.`, allegati: [], creato_il: new Date().toISOString() });
+          return pac();
+        }
+        if (azione === "scarta") { const p = A.proposte.find((x) => x.id === extra.proposta_id); if (p) p.stato = "scartata"; return { ok: true }; }
+        throw new Error("Azione sconosciuta");
+      },
       admin: creaAdmin(),
     };
 

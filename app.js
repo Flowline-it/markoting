@@ -43,6 +43,22 @@
   const tag = (testo, tipo) => `<span class="tag ${tipo || ""}">${esc(testo)}</span>`;
   const statoPost = (s) => tag(...(STATI_POST[s] || [s, ""]));
 
+  // riduce le foto grandi (lato lungo max 2000 px) prima del caricamento: si caricano prima e le grafiche si compongono più in fretta
+  async function riduciFoto(file) {
+    try {
+      if (!file || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || file.size < 1.5e6) return file;
+      const bmp = await createImageBitmap(file);
+      const sc = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+      if (sc === 1 && file.size < 4e6) return file;
+      const c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
+      if (!blob) return file;
+      return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    } catch (_) { return file; }
+  }
+
   function toast(msg, errore) {
     const t = $("#toast");
     t.textContent = msg; t.className = "visibile" + (errore ? " errore" : "");
@@ -71,6 +87,10 @@
     altro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
     clienti: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>',
     avvisi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
+    assistente: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/><path d="M12 8.5l.9 1.9 2.1.3-1.5 1.4.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.4 2.1-.3z" fill="currentColor" stroke="none"/></svg>',
+    invia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    graffetta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="3"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 8"/></svg>',
+    microfono: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     nuovo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>',
   };
 
@@ -82,8 +102,8 @@
     let utente = null, clienteId = null;
     const ok = (r) => { if (r.error) throw r.error; return r.data; };
 
-    async function funzione(azione, extra) {
-      const { data, error } = await sb.functions.invoke("social-app", { body: { azione, ...extra } });
+    async function funzione(azione, extra, nome) {
+      const { data, error } = await sb.functions.invoke(nome || "social-app", { body: { azione, ...extra } });
       if (error) {
         let msg = error.message;
         try { const j = await error.context.json(); if (j && j.errore) msg = j.errore; } catch (_) { /* risposta non leggibile */ }
@@ -126,6 +146,7 @@
       },
       async contenuti() { return ok(await sb.from("contenuti").select("*").eq("cliente_id", clienteId).order("caricato_il", { ascending: false }).limit(300)); },
       async caricaFile(file, nota) {
+        file = await riduciFoto(file);
         const est = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
         const casuale = Math.random().toString(36).slice(2, 8);
         const path = `${clienteId}/originali/${Date.now()}-${casuale}.${est}`;
@@ -167,6 +188,9 @@
       },
       async verificaCollegamenti() { return (await funzione("verifica_collegamenti")).profili; },
       async scollega(id) { await funzione("scollega", { profilo_id: id }); },
+      // ---- assistente "Chiedi a Markoting"
+      async assistente(azione, extra) { return await funzione(azione, extra || {}, "social-assistente"); },
+      async usoAssistente() { return ok(await sb.rpc("mio_uso_assistente")); },
       // ---- pannello Flowline (le regole del database danno accesso solo agli admin)
       admin: {
         async clienti() { return ok(await sb.from("clienti").select("*, piani(*), profili_social(id, piattaforma, stato), utenti(email)").order("creato_il", { ascending: false })); },
@@ -206,6 +230,7 @@
   const S = { utente: null, cliente: null, imp: null, profili: [], avvio: null, admin: false, meseCal: null, cacheUrl: {} };
   const PAGINE = {
     home: { titolo: "Panoramica", icona: "home", render: paginaHome },
+    assistente: { titolo: "Assistente", icona: "assistente", render: paginaAssistente },
     carica: { titolo: "Carica", icona: "carica", render: paginaCarica },
     calendario: { titolo: "Calendario", icona: "calendario", render: paginaCalendario },
     approva: { titolo: "Approva", icona: "approva", render: paginaApprova },
@@ -218,7 +243,7 @@
   const vai = (p) => { if (location.hash !== "#/" + p) location.hash = "#/" + p; else mostra(); };
   window.addEventListener("hashchange", () => mostra());
 
-  function urlFirmato(path) { return /^https?:\/\//.test(path || "") ? path : S.cacheUrl[path] || ""; }
+  function urlFirmato(path) { return /^(https?:\/\/|data:)/.test(path || "") ? path : S.cacheUrl[path] || ""; }
   async function preparaUrl(paths) {
     const mancanti = [...new Set(paths.filter((p) => p && !/^https?:\/\//.test(p) && !S.cacheUrl[p]))];
     if (!mancanti.length) return;
@@ -326,10 +351,10 @@
     const p = pagina() || "home";
     const def = PAGINE[p];
     document.title = def.titolo + " · " + C.nome;
-    const voci = ["home", "carica", "calendario", "approva", "impostazioni", "abbonamento"];
+    const voci = ["home", "assistente", "carica", "calendario", "approva", "impostazioni", "abbonamento"];
     const voce = (k, perMobile) => {
       const d = PAGINE[k]; const n = k === "approva" ? daApprovare() : 0;
-      const attiva = p === k || (k === "altro" && ["impostazioni", "abbonamento", "altro"].includes(p)) || (k === "home" && p === "avvio");
+      const attiva = p === k || (k === "altro" && ["impostazioni", "abbonamento", "altro", "carica"].includes(p)) || (k === "home" && p === "avvio");
       return `<a href="#/${k}" class="${attiva ? "attivo" : ""}" ${attiva ? 'aria-current="page"' : ""}>${ICONE[d.icona]}<span>${perMobile && k === "altro" ? "Altro" : d.titolo}</span>${n ? `<span class="pallino">${n}</span>` : ""}</a>`;
     };
     $("#app").innerHTML = bandaDemo() + `
@@ -351,7 +376,7 @@
           <main class="contenuto" id="vista"><div class="vuoto"><span class="rotella"></span></div></main>
         </div>
         <nav class="nav-basso" aria-label="Menu">
-          ${["home", "carica", "calendario", "approva", "altro"].map((k) => voce(k, true)).join("")}
+          ${["home", "assistente", "calendario", "approva", "altro"].map((k) => voce(k, true)).join("")}
         </nav>
       </div>`;
     $$("[data-esci]").forEach((b) => b.addEventListener("click", esci));
@@ -425,7 +450,7 @@
     const profiliKo = S.profili.filter((p) => p.stato === "da_ricollegare");
     v.innerHTML = `
       <div class="testata"><div><h1>Ciao, ${esc(nome)}</h1><p>${esc(dataLunga(new Date()))}</p></div>
-        <a class="btn primario" href="#/carica">${ICONE.carica} Carica foto</a></div>
+        <div class="riga" style="gap:8px;flex-wrap:wrap"><a class="btn primario" href="#/assistente">${ICONE.assistente} Chiedi un post</a><a class="btn" href="#/carica">${ICONE.carica} Carica foto</a></div></div>
       ${inAvvio ? `
         <div class="scheda" style="margin-bottom:16px">
           <div class="riga spazio"><h2 style="margin:0">Completa l'avvio</h2><span class="piccolo-testo">${fatti} di ${passi.length}</span></div>
@@ -732,6 +757,173 @@
     }));
   }
 
+
+  // ------------------------------------------------------------------ assistente "Chiedi a Markoting"
+  const SUGGERIMENTI = [
+    ["🍕", "C'è una novità", "Oggi presentiamo un piatto nuovo: "],
+    ["🏷️", "Voglio fare una promozione", "Vorrei fare una promozione: "],
+    ["🎉", "Organizziamo una serata", "Organizziamo una serata il giorno "],
+    ["🕒", "Cambiano gli orari", "Per le feste cambiano gli orari: "],
+    ["📋", "Il menù del giorno", "Oggi nel menù del giorno abbiamo: "],
+    ["🗓️", "Piano delle prossime 2 settimane", "Preparami il piano dei post delle prossime due settimane."],
+    ["⭐", "Pubblica una recensione", "Vorrei pubblicare questa recensione di un cliente: "],
+  ];
+  const NOMI_MODELLO = { novita: "Novità", promo: "Promozione", menu: "Menù", evento: "Evento", avviso: "Avviso", recensione: "Recensione" };
+
+  async function paginaAssistente(v) {
+    const A = S.assist || (S.assist = { allegati: [], attesa: false, bozza: "" });
+    v.innerHTML = `
+      <div class="testata"><div><h1>Chiedi a Markoting</h1><p>Raccontami cosa succede nel locale: preparo io le grafiche e il testo del post.</p></div>
+        <span class="uso-assistente" id="uso"></span></div>
+      <div class="chat" id="chat"><div class="vuoto"><span class="rotella"></span></div></div>
+      <form class="compositore" id="compositore">
+        <div class="allegati" id="allegati"></div>
+        <div class="riga-comp">
+          <label class="btn leggero icona-btn" title="Allega una foto">${ICONE.graffetta}<input type="file" accept="image/*" multiple hidden id="file-chat"></label>
+          <textarea id="testo-chat" rows="1" placeholder="Es. «Da oggi c'è la pizza zucca e salsiccia a 9 €»" aria-label="Scrivi all'assistente"></textarea>
+          ${("webkitSpeechRecognition" in window || "SpeechRecognition" in window) ? `<button type="button" class="btn leggero icona-btn" id="detta" title="Detta a voce">${ICONE.microfono}</button>` : ""}
+          <button class="btn primario icona-btn" id="invia" title="Invia" aria-label="Invia">${ICONE.invia}</button>
+        </div>
+      </form>`;
+    const chat = $("#chat", v), area = $("#testo-chat", v);
+    area.value = A.bozza || "";
+    const allunga = () => { area.style.height = "auto"; area.style.height = Math.min(160, area.scrollHeight) + "px"; };
+    area.addEventListener("input", () => { A.bozza = area.value; allunga(); });
+    area.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); $("#compositore", v).requestSubmit(); } });
+    allunga();
+
+    let dati = null;
+    const disegna = async (d) => {
+      dati = d || dati;
+      if (!dati) return;
+      await preparaUrl([...dati.proposte.map((p) => p.media_path), ...dati.allegati.map((c) => c.storage_path), ...A.allegati.map((c) => c.storage_path)]);
+      const u = dati.uso || {};
+      $("#uso", v).innerHTML = u.limite == null ? `<b>Contenuti senza limite</b>` : `<b>${Math.max(0, u.limite - u.usati)}</b> di ${u.limite} contenuti rimasti questo mese`;
+      const fotoDi = Object.fromEntries(dati.allegati.map((c) => [c.id, c.storage_path]));
+      let html = "";
+      if (!dati.messaggi.length) {
+        html = `<div class="benvenuto scheda"><b>Ciao! Cosa vuoi pubblicare?</b><p class="piccolo-testo">Scrivi come lo diresti a un collega, anche a voce. Puoi allegare una foto: la metto nella grafica.</p>
+          <div class="suggerimenti">${SUGGERIMENTI.map(([i, t, testo], k) => `<button type="button" class="sugg" data-sugg="${k}"><span>${i}</span>${esc(t)}</button>`).join("")}</div></div>`;
+      }
+      for (const m of dati.messaggi) {
+        const mie = dati.proposte.filter((p) => p.messaggio_id === m.id);
+        const foto = (m.allegati || []).map((id) => fotoDi[id]).filter(Boolean);
+        html += `<div class="msg ${m.ruolo === "utente" ? "io" : "lui"}">
+          ${foto.length ? `<div class="msg-foto">${foto.map((f) => `<img src="${esc(urlFirmato(f))}" alt="">`).join("")}</div>` : ""}
+          ${m.testo ? `<div class="bolla">${esc(m.testo).replace(/\n/g, "<br>")}</div>` : ""}
+          <span class="msg-ora">${esc(ora(m.creato_il))}</span></div>`;
+        if (mie.length) html += `<div class="proposte">${mie.map(htmlProposta).join("")}</div>`;
+      }
+      if (A.attesa) html += `<div class="msg lui"><div class="bolla scrive"><span></span><span></span><span></span> Preparo le proposte… ci vuole circa mezzo minuto.</div></div>`;
+      chat.innerHTML = html;
+      $$("[data-sugg]", chat).forEach((b) => b.addEventListener("click", () => { area.value = SUGGERIMENTI[+b.dataset.sugg][2]; A.bozza = area.value; area.focus(); allunga(); }));
+      $$("[data-scegli]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
+        const d2 = await api.assistente("scegli", { proposta_id: b.dataset.scegli });
+        toast("Messo nel calendario!"); await disegna(d2);
+      })));
+      $$("[data-piano]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
+        const d2 = await api.assistente("metti_piano", { proposta_id: b.dataset.piano });
+        toast("Piano nel calendario"); await disegna(d2);
+      })));
+      $$("[data-scarta]", chat).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {
+        await api.assistente("scarta", { proposta_id: b.dataset.scarta });
+        const p = dati.proposte.find((x) => x.id === b.dataset.scarta); if (p) p.stato = "scartata";
+        await disegna();
+      })));
+      $$("[data-rifai]", chat).forEach((b) => b.addEventListener("click", () => {
+        area.value = `Rifai «${b.dataset.rifai}» cambiando: `; A.bozza = area.value; area.focus(); allunga();
+      }));
+      $$("[data-grande]", chat).forEach((b) => b.addEventListener("click", () => apriGrande(b.dataset.grande)));
+      requestAnimationFrame(() => { chat.lastElementChild && chat.lastElementChild.scrollIntoView({ block: "end" }); });
+    };
+
+    const disegnaAllegati = async () => {
+      await preparaUrl(A.allegati.map((c) => c.storage_path));
+      $("#allegati", v).innerHTML = A.allegati.map((c) => `<span class="allegato"><img src="${esc(urlFirmato(c.storage_path))}" alt=""><button type="button" data-togli="${esc(c.id)}" aria-label="Togli">✕</button></span>`).join("");
+      $$("[data-togli]", v).forEach((b) => b.addEventListener("click", () => { A.allegati = A.allegati.filter((c) => c.id !== b.dataset.togli); disegnaAllegati(); }));
+    };
+    $("#file-chat", v).addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []).slice(0, 4 - A.allegati.length);
+      e.target.value = "";
+      for (const f of files) {
+        if (!f.type.startsWith("image/")) { toast("Per ora l'assistente usa solo foto.", true); continue; }
+        try { toast("Carico la foto…"); A.allegati.push(await api.caricaFile(f, "Allegata all'assistente")); await disegnaAllegati(); toast("Foto pronta"); }
+        catch (err) { errore(err); }
+      }
+    });
+
+    const detta = $("#detta", v);
+    if (detta) {
+      let rec = null;
+      detta.addEventListener("click", () => {
+        if (rec) { rec.stop(); return; }
+        const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+        rec = new R(); rec.lang = "it-IT"; rec.interimResults = true; rec.continuous = false;
+        const base = area.value ? area.value.replace(/\s*$/, " ") : "";
+        rec.onresult = (ev) => { area.value = base + Array.from(ev.results).map((r) => r[0].transcript).join(""); A.bozza = area.value; allunga(); };
+        rec.onend = () => { rec = null; detta.classList.remove("ascolta"); };
+        rec.onerror = () => { rec = null; detta.classList.remove("ascolta"); toast("Non ti ho sentito: riprova o scrivi.", true); };
+        detta.classList.add("ascolta"); rec.start();
+      });
+    }
+
+    $("#compositore", v).addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const testo = area.value.trim();
+      if ((!testo && !A.allegati.length) || A.attesa) return;
+      const allegati = A.allegati.map((c) => c.id);
+      // il messaggio compare subito
+      const provv = { id: "provv", ruolo: "utente", testo, allegati, creato_il: new Date().toISOString() };
+      dati.messaggi.push(provv); dati.allegati.push(...A.allegati);
+      A.attesa = true; area.value = ""; A.bozza = ""; A.allegati = []; allunga(); disegnaAllegati();
+      $("#invia", v).disabled = true;
+      await disegna();
+      try { const d2 = await api.assistente("scrivi", { testo, allegati }); A.attesa = false; if (pagina() === "assistente") await disegna(d2); }
+      catch (err) { A.attesa = false; dati.messaggi = dati.messaggi.filter((m) => m !== provv); errore(err); area.value = testo; A.bozza = testo; if (pagina() === "assistente") await disegna(); }
+      finally { const b = $("#invia"); if (b) b.disabled = false; }
+    });
+
+    disegnaAllegati();
+    await disegna(await api.assistente("stato"));
+  }
+
+  function htmlProposta(p) {
+    const d = p.dati || {};
+    if (p.tipo === "piano") {
+      const voci = d.voci || [];
+      return `<div class="proposta prop-piano scheda st-${p.stato}">
+        <div class="riga spazio"><b>${esc(d.titolo || "Piano editoriale")}</b>${p.stato === "scelta" ? tag("Nel calendario", "verde") : tag(voci.length + " post", "")}</div>
+        <ul class="voci-piano">${voci.map((x) => `<li><span class="quando">${esc(new Date(x.data + "T12:00").toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))} · ${esc(x.ora)}</span>
+          <span><b>${esc(x.titolo)}</b> ${x.serve_foto ? tag("serve foto", "arancio") : ""}<br><span class="piccolo-testo">${esc(x.idea)}</span></span></li>`).join("")}</ul>
+        ${p.stato === "scelta" ? "" : `<button class="btn primario pieno" data-piano="${esc(p.id)}">Metti nel calendario</button>`}</div>`;
+    }
+    const url = urlFirmato(p.media_path);
+    const quando = d.uscita ? new Date(d.uscita.replace(" ", "T")) : null;
+    return `<div class="proposta scheda st-${p.stato}">
+      <button class="img" data-grande="${esc(p.id)}" style="${url ? `background-image:url('${esc(url)}')` : ""}" aria-label="Ingrandisci">${url ? "" : p.stato === "errore" ? "Grafica non riuscita" : '<span class="rotella"></span>'}</button>
+      <div class="corpo">
+        <div class="riga spazio"><b>${esc(d.titolo_breve || NOMI_MODELLO[p.modello] || "Proposta")}</b>${p.stato === "scelta" ? tag("Nel calendario", "verde") : p.stato === "scartata" ? tag("Scartata", "") : ""}</div>
+        ${quando && !isNaN(quando) ? `<div class="piccolo-testo">Uscita proposta: ${esc(dataLunga(quando))} alle ${esc(ora(quando))}</div>` : ""}
+        <details><summary>Testo del post</summary><p class="didascalia">${esc(d.didascalia || "").replace(/\n/g, "<br>")}</p></details>
+        ${p.stato === "proposta" ? `<div class="azioni-prop">
+          <button class="btn primario piccolo" data-scegli="${esc(p.id)}" ${url ? "" : "disabled"}>Scegli questa</button>
+          <button class="btn piccolo" data-rifai="${esc(d.titolo_breve || NOMI_MODELLO[p.modello] || "")}">Cambia</button>
+          <button class="btn leggero piccolo" data-scarta="${esc(p.id)}">Scarta</button></div>` : ""}
+      </div></div>`;
+  }
+
+  function apriGrande(id) {
+    const el = $(`[data-grande="${CSS.escape(id)}"]`);
+    const bg = el && el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
+    if (!bg) return;
+    const m = $("#modale");
+    m.innerHTML = `<div class="finestra grande-img" role="dialog" aria-modal="true" aria-label="Anteprima"><button class="btn leggero piccolo chiudi" aria-label="Chiudi">✕</button><img src="${esc(bg[1])}" alt="Anteprima della grafica"></div>`;
+    m.hidden = false;
+    const chiudi = () => { m.hidden = true; m.innerHTML = ""; };
+    $(".chiudi", m).addEventListener("click", chiudi);
+    m.addEventListener("click", (e) => { if (e.target === m) chiudi(); }, { once: true });
+  }
+
   // ------------------------------------------------------------------ calendario
   async function paginaCalendario(v) {
     const base = S.meseCal || new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -954,6 +1146,7 @@
   function paginaAltro(v) {
     v.innerHTML = `<div class="testata"><h1>Altro</h1></div>
       <div class="lista-social">
+        <a class="social" href="#/carica" style="text-decoration:none"><span class="ico" style="background:var(--arancio)">${ICONE.carica}</span><div class="nome">Carica foto e video</div></a>
         <a class="social" href="#/impostazioni" style="text-decoration:none"><span class="ico" style="background:var(--inchiostro)">${ICONE.impostazioni}</span><div class="nome">Impostazioni</div></a>
         <a class="social" href="#/abbonamento" style="text-decoration:none"><span class="ico" style="background:var(--inchiostro)">${ICONE.abbonamento}</span><div class="nome">Abbonamento</div></a>
         ${S.cliente.avvio === "configurazione" ? `<a class="social" href="#/avvio" style="text-decoration:none"><span class="ico" style="background:var(--arancio)">${ICONE.home}</span><div class="nome">Configurazione guidata</div></a>` : ""}
