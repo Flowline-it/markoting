@@ -203,6 +203,7 @@
       async scollega(id) { await funzione("scollega", { profilo_id: id }); },
       // ---- assistente "Chiedi a Markoting"
       async assistente(azione, extra) { return await funzione(azione, extra || {}, "social-assistente"); },
+      async piano(azione, extra) { return await funzione(azione, extra || {}, "social-piano"); },
       async usoAssistente() { return ok(await sb.rpc("mio_uso_assistente")); },
       // ---- pannello Flowline (le regole del database danno accesso solo agli admin)
       admin: {
@@ -550,16 +551,30 @@
       <div class="campo"><label for="f-evitare">Cosa non dobbiamo mai scrivere</label>
         <p class="aiuto">Parole, argomenti o promesse da evitare. Facoltativo.</p>
         <textarea id="f-evitare" maxlength="800" placeholder="Es. niente emoji, non parlare di prezzi, non chiamarci 'trattoria'">${esc(i.cose_da_evitare || "")}</textarea></div>
+      ${campoFrequenza(i)}
       <div class="campo"><span class="titolo-campo">Quando preferite che escano i post</span>
         <div class="scelte">${ORARI.map(([o, t]) => `<label class="scelta"><input type="checkbox" name="orari" value="${o}" ${orari.includes(o) ? "checked" : ""}><span>${t} · ${o}</span></label>`).join("")}</div>
         <p class="aiuto">Se non scegliete nulla decidiamo noi gli orari migliori.</p></div>`;
+  }
+  // quanti post a settimana: di norma quelli del piano (sul Pro 7), oppure meno
+  function campoFrequenza(i) {
+    const pi = (S.cliente && S.cliente.piani) || {};
+    const max = pi.post_settimana || (pi.post_max_giorno || 2) * 7;
+    const norma = pi.post_settimana || 7;
+    const scelte = [];
+    for (let n = 1; n <= max; n++) scelte.push(n);
+    return `<div class="campo"><label for="f-frequenza">Quanti post a settimana</label>
+      <p class="aiuto">Il piano editoriale di ogni mese si prepara su questo numero.${pi.post_settimana ? ` Il tuo piano ne comprende fino a ${max}.` : " Il tuo piano non ha un limite fisso: fino a 2 al giorno."}</p>
+      <select id="f-frequenza"><option value="">Come da piano (${norma})</option>${scelte.map((n) => `<option value="${n}" ${Number(i.post_settimana) === n ? "selected" : ""}>${n} a settimana${n === 7 ? " (uno al giorno)" : n === 14 ? " (due al giorno)" : ""}</option>`).join("")}</select></div>`;
   }
   function leggiTono(box) {
     const r = $('input[name="tono"]:checked', box);
     let tono = r ? r.value : "";
     if (tono === "altro") tono = $("#f-tono-altro", box).value.trim();
     if (!tono) throw new Error("Scegli il tono dei post.");
-    return { tono, cose_da_evitare: $("#f-evitare", box).value.trim() || null, orari_preferiti: $$('input[name="orari"]:checked', box).map((x) => x.value) };
+    const freq = $("#f-frequenza", box);
+    return { tono, cose_da_evitare: $("#f-evitare", box).value.trim() || null, orari_preferiti: $$('input[name="orari"]:checked', box).map((x) => x.value),
+      post_settimana: freq && freq.value ? Number(freq.value) : null };
   }
   function attivaTonoAltro(box) {
     $$('input[name="tono"]', box).forEach((r) => r.addEventListener("change", () => $("#f-tono-altro", box).classList.toggle("nascosto", r.value !== "altro" || !r.checked)));
@@ -674,6 +689,7 @@
     $("#fine", box).addEventListener("click", (e) => conAttesa(e.currentTarget, async () => {
       await api.completaConfigurazione();
       S.cliente.avvio = "completato"; S.avvio = await api.statoAvvio(); S.passoAvvio = null;
+      api.piano("avvia").catch(() => { /* il piano lo prepara comunque il giro automatico entro 15 minuti */ });
       toast("Fatto! Prepariamo il tuo primo piano editoriale.");
       vai("home");
     }));
@@ -1004,9 +1020,11 @@
       <div class="corpo">
         <div class="riga spazio"><span class="quando">${esc(dataLunga(p.uscita_il))} · ${esc(ora(p.uscita_il))}</span>${statoPost(p.stato)}</div>
         ${p.titolo || p.tema ? `<h3 style="margin:0">${esc(p.titolo || p.tema)}</h3>` : ""}
-        ${p.testo ? `<div class="testo">${esc(p.testo)}</div>` : '<p class="piccolo-testo">Il testo è in preparazione.</p>'}
+        ${["da_creare", "serve_foto", "in_creazione"].includes(p.stato)
+          ? `<p class="piccolo-testo" style="margin:0">${p.testo ? `<b>Idea:</b> ${esc(p.testo)}<br>` : ""}${p.stato === "serve_foto" ? "Carica una foto adatta: il post si prepara da solo appena arriva." : "Lo prepariamo noi il giorno prima dell'uscita: te lo mandiamo da approvare."}</p>`
+          : p.testo ? `<div class="testo">${esc(p.testo)}</div>` : '<p class="piccolo-testo">Il testo è in preparazione.</p>'}
         <div><span class="etichetta">Dove esce</span>${htmlPiattaforme(p, modificabile && conAzioni)}</div>
-        ${p.stato === "modifica_richiesta" && p.richiesta_modifica ? `<div class="avviso attenzione" style="margin:0"><span>✏️</span><p>Hai chiesto: “${esc(p.richiesta_modifica)}”. Ti rimandiamo il post corretto.</p></div>` : ""}
+        ${p.stato === "modifica_richiesta" && p.richiesta_modifica ? `<div class="avviso attenzione" style="margin:0"><span>✏️</span><p>Hai chiesto: “${esc(p.richiesta_modifica)}”. Lo stiamo rifacendo: tra pochi minuti lo trovi qui da approvare.</p></div>` : ""}
         ${p.stato === "da_approvare" && !esterno ? `<p class="piccolo-testo" style="margin:0;color:var(--arancio-scuro);font-weight:600">Da approvare entro ${esc(dataLunga(scadenzaApprovazione(p)))} alle ${esc(ora(scadenzaApprovazione(p)))}</p>` : ""}
         ${p.stato === "pubblicato" && p.link_pubblicato ? `<p style="margin:0"><a class="btn piccolo" href="${esc(p.link_pubblicato)}" target="_blank" rel="noopener">Vedi il post pubblicato ↗</a></p>` : ""}
         ${p.stato === "programmato" ? `<p class="piccolo-testo" style="margin:0">Pronto per uscire all'orario indicato.${fermabile ? " Puoi ancora fermarlo." : ""}</p>` : ""}
@@ -1104,7 +1122,7 @@
           }
           if (az === "invia-modifica") {
             const t = $("textarea", art).value.trim(); if (!t) throw new Error("Scrivi cosa vuoi cambiare.");
-            await api.richiediModifica(id, t); toast("Richiesta inviata: ti rimandiamo il post corretto.");
+            await api.richiediModifica(id, t); toast("Richiesta inviata: tra pochi minuti ti rimandiamo il post corretto.");
           }
           aggiorna();
         });

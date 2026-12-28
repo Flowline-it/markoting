@@ -138,6 +138,11 @@
       async scollega(id) { await pausa(); const p = db.profili.find((x) => x.id === id); if (p) p.stato = "scollegato"; },
       // ---- assistente (demo: risposte preparate, nessun modello vero)
       async usoAssistente() { return usoA(); },
+      async piano(azione, extra) {
+        await pausa(400);
+        if (azione === "crea") return { ok: true, preparati: [], in_coda: 0 };
+        return { ok: true, esito: azione === "avvia" ? "piano con 12 post" : extra && extra.rifai ? "piano rifatto con 12 post" : "piano già fatto" };
+      },
       async assistente(azione, extra) {
         const A = db.assist;
         const pac = () => copia({ ok: true, messaggi: A.messaggi, proposte: A.proposte, allegati: db.contenuti.filter((c) => A.messaggi.some((m) => (m.allegati || []).includes(c.id))), uso: usoA() });

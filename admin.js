@@ -154,6 +154,11 @@
           <button class="btn primario" id="salva-abb">Salva</button></section>
 
         <section class="scheda" id="s-post"><div class="riga spazio"><h2 style="margin:0">Post</h2><span class="piccolo-testo">ultimi 14 giorni e prossimi 30</span></div>
+          <div class="azioni" style="margin:10px 0 14px">
+            <button class="btn piccolo" data-piano="piano">Prepara il piano del mese</button>
+            <button class="btn piccolo leggero" data-piano="rifai">Rifai il piano del mese</button>
+            <button class="btn piccolo leggero" data-piano="crea">Prepara ora i prossimi post</button></div>
+          <p class="piccolo-testo" style="margin:-6px 0 12px">Il piano e i post si preparano anche da soli (ogni 15 minuti): questi pulsanti servono per non aspettare. "Rifai" toglie solo i post del piano non ancora preparati.</p>
           ${post.length ? `<div class="lista-post-admin">${post.map((p) => postAdmin(p, d.profili)).join("")}</div>` : '<div class="vuoto">Nessun post in questo periodo.</div>'}</section>
 
         <section class="scheda" id="s-foto"><div class="riga spazio"><h2 style="margin:0">Foto e video</h2><span class="piccolo-testo">${contenuti.length} file · ${contenuti.filter((x) => x.stato === "da_usare").length} pronti</span></div>
@@ -218,6 +223,15 @@
         await A.aggiornaContenuto(b.dataset.contenuto, { stato: b.dataset.st, motivo_scarto: b.dataset.st === "scartato" ? (motivo || "scartata da Flowline") : null });
         toast(b.dataset.st === "scartato" ? "Foto scartata" : "Foto rimessa tra quelle pronte"); k.mostra();
       })));
+      $$("[data-piano]", v).forEach((b) => b.addEventListener("click", () => {
+        const az = b.dataset.piano;
+        if (az === "rifai" && !confirm("Rifare il piano del mese? I post del piano non ancora preparati vengono sostituiti.")) return;
+        conAttesa(b, async () => {
+          const r = az === "crea" ? await api.piano("crea", { cliente_id: id }) : await api.piano("piano", { cliente_id: id, rifai: az === "rifai" });
+          toast(az === "crea" ? `Preparati: ${(r.preparati || []).filter((x) => String(x.esito).startsWith("pronto")).length} post` : r.esito || "Fatto");
+          k.mostra();
+        });
+      }));
       $$("[data-post-az]", v).forEach((b) => b.addEventListener("click", () => {
         const az = b.dataset.postAz; const pid = b.dataset.post;
         if (az === "annulla" && !confirm("Non pubblicare questo post?")) return;
