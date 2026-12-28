@@ -122,6 +122,7 @@
       async approva(id) { await pausa(); const p = trovaPost(id); if (p.stato !== "da_approvare") throw new Error("Post non trovato o non da approvare"); Object.assign(p, { stato: "approvato", approvato_da: "cliente" }); return copia(p); },
       async richiediModifica(id, testo) { await pausa(); Object.assign(trovaPost(id), { stato: "modifica_richiesta", richiesta_modifica: testo }); },
       async nonPubblicare(id) { await pausa(); trovaPost(id).stato = "non_pubblicare"; },
+      async pubblicaIl(id, quando) { await pausa(); const p = trovaPost(id); if (p.stato === "pubblicato") throw new Error("Questo post è già stato pubblicato"); Object.assign(p, { stato: "approvato", uscita_il: new Date(Math.max(quando.getTime(), Date.now() + 5 * 60000)).toISOString(), errore: null, approvato_da: "cliente" }); return copia(p); },
       async impostaPiattaforme(id, lista) { await pausa(); trovaPost(id).piattaforme = lista.slice(); },
       async pagamenti() { await pausa(); return copia(db.pagamenti); },
       async linkCollegamento(piattaforma) {

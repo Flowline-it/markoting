@@ -225,6 +225,11 @@
           if (az === "approva") await A.aggiornaPost(pid, { stato: "approvato", approvato_da: "flowline", approvato_il: new Date().toISOString() });
           if (az === "annulla") await A.aggiornaPost(pid, { stato: "non_pubblicare" });
           if (az === "riapri") await A.aggiornaPost(pid, { stato: "da_approvare", approvato_da: null, approvato_il: null });
+          if (az === "quando") {
+            const val = $(`[data-quando-post="${pid}"]`, v).value;
+            if (!val) throw new Error("Scegli giorno e ora.");
+            await api.pubblicaIl(pid, new Date(val));
+          }
           toast("Fatto"); k.mostra();
         });
       }));
@@ -243,6 +248,7 @@
           ${p.richiesta_modifica && p.stato === "modifica_richiesta" ? `<div class="piccolo-testo" style="color:var(--arancio-scuro)">Modifica chiesta: “${esc(p.richiesta_modifica)}”</div>` : ""}
           ${p.errore ? `<div class="piccolo-testo" style="color:var(--rosso)">${esc(p.errore)}</div>` : ""}
           ${p.origine === "esterno" ? `<div class="piccolo-testo">Dal flusso attuale di Flowline: si approva e si pubblica lì (email delle 9:20).</div>` : ""}
+          ${p.origine !== "esterno" && ["saltato", "errore", "non_pubblicare", "da_approvare", "approvato", "modifica_richiesta"].includes(p.stato) ? `<div class="riga" style="gap:6px;margin-top:6px;flex-wrap:wrap"><input type="datetime-local" data-quando-post="${esc(p.id)}" style="max-width:220px"><button class="btn piccolo" data-post-az="quando" data-post="${esc(p.id)}">Pubblica a quest'ora</button></div>` : ""}
           ${modificabile ? `<div class="azioni" style="margin-top:6px">
             ${p.stato === "da_approvare" ? `<button class="btn piccolo verde" data-post-az="approva" data-post="${esc(p.id)}">Approva per il cliente</button>` : ""}
             ${p.stato === "approvato" ? `<button class="btn piccolo" data-post-az="riapri" data-post="${esc(p.id)}">Rimetti da approvare</button>` : ""}

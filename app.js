@@ -192,6 +192,7 @@
       async approva(id) { return ok(await sb.rpc("approva_post", { p_post: id })); },
       async richiediModifica(id, testo) { return ok(await sb.rpc("richiedi_modifica", { p_post: id, p_testo: testo })); },
       async nonPubblicare(id) { return ok(await sb.rpc("non_pubblicare", { p_post: id })); },
+      async pubblicaIl(id, quando) { return ok(await sb.rpc("pubblica_il", { p_post: id, p_uscita: quando.toISOString() })); },
       async impostaPiattaforme(id, lista) { return ok(await sb.rpc("imposta_piattaforme", { p_post: id, p_piattaforme: lista })); },
       async pagamenti() { return ok(await sb.from("pagamenti").select("*").eq("cliente_id", clienteId).order("creato_il", { ascending: false }).limit(24)); },
       async linkCollegamento(piattaforma) {
@@ -1014,13 +1015,40 @@
         ${conAzioni && modificabile ? `<div class="azioni" style="margin-top:4px">
           ${p.stato === "da_approvare" ? `<button class="btn verde" data-az="approva">✓ Approva</button>` : ""}
           ${["da_approvare", "approvato"].includes(p.stato) ? `<button class="btn" data-az="modifica">Chiedi una modifica</button>` : ""}
+          ${puoScegliereQuando(p) ? `<button class="btn" data-az="quando">🗓 Cambia data e ora</button>` : ""}
           <button class="btn leggero pericolo" data-az="annulla">Non pubblicare</button></div>
+          ${puoScegliereQuando(p) ? boxQuando(p) : ""}
           <div class="nascosto" data-box-modifica><div class="campo" style="margin:10px 0 8px"><label>Cosa vuoi cambiare?</label>
             <textarea maxlength="2000" placeholder="Es. togli il prezzo, usa la foto del forno, tono più allegro"></textarea></div>
             <button class="btn primario" data-az="invia-modifica">Invia la richiesta</button></div>` : ""}
+        ${conAzioni && RIPUBBLICABILE.includes(p.stato) && puoScegliereQuando(p) ? `<div class="azioni" style="margin-top:4px"><button class="btn primario" data-az="quando">🗓 Scegli quando pubblicarlo</button></div>${boxQuando(p)}` : ""}
         ${p.stato === "serve_foto" ? `<a class="btn primario" href="#/carica" style="align-self:flex-start">Carica una foto</a>` : ""}
         ${esterno ? `<p class="piccolo-testo" style="margin:0">Arriva dal flusso di ${esc(C.nome === "Markoting" ? "Flowline" : C.nome)} (${esc(p.tema || "contenuti automatici")}): approvazione e pubblicazione si gestiscono lì.</p>` : ""}
       </div></article>`;
+  }
+  // "Scegli quando pubblicare": data e ora a scelta, oppure appena possibile (esce entro una decina di minuti)
+  const RIPUBBLICABILE = ["saltato", "errore", "non_pubblicare"];
+  const SPOSTABILE = ["da_approvare", "approvato", "modifica_richiesta"];
+  function puoScegliereQuando(p) {
+    if (p.origine === "esterno") return false;
+    if (RIPUBBLICABILE.includes(p.stato) || SPOSTABILE.includes(p.stato)) return (p.media_paths || []).length > 0 || !!(p.testo || "").trim();
+    return p.stato === "programmato" && new Date(p.uscita_il).getTime() > Date.now() + 12 * 60000;
+  }
+  function boxQuando(p) {
+    const dopo = new Date(Math.max(Date.now() + 60 * 60000, new Date(p.uscita_il).getTime()));
+    const giorno = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const orari = (S.imp && S.imp.orari_preferiti) || [];
+    const oraDef = RIPUBBLICABILE.includes(p.stato) ? (orari[0] || "12:30") : `${String(dopo.getHours()).padStart(2, "0")}:${String(dopo.getMinutes()).padStart(2, "0")}`;
+    const giornoDef = RIPUBBLICABILE.includes(p.stato) || new Date(p.uscita_il) < new Date() ? giorno(new Date(Date.now() + 864e5)) : giorno(new Date(p.uscita_il));
+    const max = giorno(new Date(Date.now() + 89 * 864e5));
+    return `<div class="nascosto box-quando" data-box-quando>
+      <div class="griglia due" style="margin:10px 0 6px">
+        <div class="campo" style="margin:0"><label>Giorno</label><input type="date" data-q-giorno value="${giornoDef}" min="${giorno(new Date())}" max="${max}"></div>
+        <div class="campo" style="margin:0"><label>Ora</label><input type="time" data-q-ora value="${esc(oraDef)}" step="300"></div>
+      </div>
+      ${orari.length ? `<div class="riga" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${orari.map((o) => `<button type="button" class="chip-ora" data-q-preset="${esc(o)}">${esc(o)}</button>`).join("")}<span class="piccolo-testo">i tuoi orari</span></div>` : ""}
+      <p class="piccolo-testo" style="margin:0 0 8px">${p.stato === "da_approvare" ? "Confermando approvi il post e lo pubblichiamo a quell'ora." : RIPUBBLICABILE.includes(p.stato) ? "Il post torna in calendario e lo pubblichiamo a quell'ora." : "Il post esce alla nuova data, il resto resta uguale."}</p>
+      <div class="azioni"><button class="btn primario" data-az="conferma-quando">Pubblica a quest'ora</button><button class="btn" data-az="subito">Appena possibile</button></div></div>`;
   }
   function attivaPost(el, lista, aggiorna) {
     attivaMedia(el);
@@ -1032,13 +1060,27 @@
     }));
     $$(".post", el).forEach((art) => {
       const id = art.dataset.id;
+      $$("[data-q-preset]", art).forEach((b) => b.addEventListener("click", () => { $("[data-q-ora]", art).value = b.dataset.qPreset; }));
       $$("[data-az]", art).forEach((b) => b.addEventListener("click", () => {
         const az = b.dataset.az;
         if (az === "modifica") { $("[data-box-modifica]", art).classList.toggle("nascosto"); const t = $("textarea", art); if (t) t.focus(); return; }
+        if (az === "quando") { $("[data-box-quando]", art).classList.toggle("nascosto"); return; }
         if (az === "annulla" && !confirm("Non pubblicare questo post?")) return;
         conAttesa(b, async () => {
           if (az === "approva") { await api.approva(id); toast("Approvato! Esce all'orario previsto."); }
           if (az === "annulla") { await api.nonPubblicare(id); toast("Il post non verrà pubblicato."); }
+          if (az === "conferma-quando" || az === "subito") {
+            let quando = new Date(Date.now() + 5 * 60000);
+            if (az === "conferma-quando") {
+              const g = $("[data-q-giorno]", art).value, o = $("[data-q-ora]", art).value;
+              if (!g || !o) throw new Error("Scegli giorno e ora.");
+              quando = new Date(`${g}T${o}`);
+              if (isNaN(quando)) throw new Error("Data non valida.");
+              if (quando.getTime() < Date.now() + 4 * 60000) throw new Error("Scegli un orario nel futuro, oppure usa «Appena possibile».");
+            }
+            const r = await api.pubblicaIl(id, quando);
+            toast(az === "subito" ? "Fatto: esce entro una decina di minuti." : `Fatto: esce ${dataLunga(r.uscita_il)} alle ${ora(r.uscita_il)}.`);
+          }
           if (az === "invia-modifica") {
             const t = $("textarea", art).value.trim(); if (!t) throw new Error("Scrivi cosa vuoi cambiare.");
             await api.richiediModifica(id, t); toast("Richiesta inviata: ti rimandiamo il post corretto.");
