@@ -42,6 +42,18 @@
   const giornoKey = (d) => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
   const tag = (testo, tipo) => `<span class="tag ${tipo || ""}">${esc(testo)}</span>`;
   const statoPost = (s) => tag(...(STATI_POST[s] || [s, ""]));
+  // scadenza per approvare (come sul server): ora di scadenza del cliente nel giorno di uscita, e comunque 40 minuti prima dell'uscita
+  function scadenzaApprovazione(p) {
+    const u = new Date(p.uscita_il), limite = new Date(u.getTime() - 40 * 60000);
+    const hhmm = String((S.imp && S.imp.scadenza_approvazione) || "").slice(0, 5);
+    if (!/^\d\d:\d\d$/.test(hhmm)) return limite;
+    const giorno = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" }).format(u);
+    const guess = new Date(`${giorno}T${hhmm}:00Z`);
+    const visto = new Date(guess.toLocaleString("en-US", { timeZone: "Europe/Rome" }));
+    const locale = new Date(guess.toLocaleString("en-US", { timeZone: "UTC" }));
+    const s0 = new Date(guess.getTime() - (visto - locale));
+    return s0 < limite ? s0 : limite;
+  }
 
   // riduce le foto grandi (lato lungo max 2000 px) prima del caricamento: si caricano prima e le grafiche si compongono più in fretta
   async function riduciFoto(file) {
@@ -457,6 +469,7 @@
           <div class="barra-progresso" style="margin:12px 0 16px"><div style="width:${fatti / passi.length * 100}%"></div></div>
           <ul class="lista-avvio">${passi.map((x) => `<li class="${x.fatto ? "fatto" : ""}"><span class="spunta">${x.fatto ? "✓" : ""}</span><span>${esc(x.testo)}</span>${x.fatto ? "" : `<a class="btn piccolo" href="#/avvio" data-passo="${x.passo}">Fai ora</a>`}</li>`).join("")}</ul>
         </div>` : ""}
+      ${daApp.length ? (() => { const sc = daApp.map(scadenzaApprovazione).sort((a, b) => a - b)[0]; return `<div class="avviso attenzione"><span>🔔</span><p><b>${daApp.length === 1 ? "Hai un post da approvare" : `Hai ${daApp.length} post da approvare`}.</b> Il primo va approvato entro ${esc(dataLunga(sc))} alle ${esc(ora(sc))}, altrimenti non esce. <a href="#/approva">Approva ora</a></p></div>`; })() : ""}
       ${profiliKo.length ? `<div class="avviso attenzione"><span>⚠️</span><p><b>${profiliKo.map((p) => esc((SOCIAL[p.piattaforma] || {}).nome || p.piattaforma)).join(", ")}</b> va ricollegato: finché non lo fai lì non pubblichiamo. <a href="#/impostazioni">Ricollega</a></p></div>` : ""}
       ${!inAvvio && ultimo !== null && ultimo > 10 ? `<div class="avviso info"><span>📸</span><p>Sono ${ultimo} giorni che non carichi foto nuove: con materiale fresco i post vengono meglio. <a href="#/carica">Carica ora</a></p></div>` : ""}
       <div class="griglia tre" style="margin-bottom:16px">
@@ -993,6 +1006,7 @@
         ${p.testo ? `<div class="testo">${esc(p.testo)}</div>` : '<p class="piccolo-testo">Il testo è in preparazione.</p>'}
         <div><span class="etichetta">Dove esce</span>${htmlPiattaforme(p, modificabile && conAzioni)}</div>
         ${p.stato === "modifica_richiesta" && p.richiesta_modifica ? `<div class="avviso attenzione" style="margin:0"><span>✏️</span><p>Hai chiesto: “${esc(p.richiesta_modifica)}”. Ti rimandiamo il post corretto.</p></div>` : ""}
+        ${p.stato === "da_approvare" && !esterno ? `<p class="piccolo-testo" style="margin:0;color:var(--arancio-scuro);font-weight:600">Da approvare entro ${esc(dataLunga(scadenzaApprovazione(p)))} alle ${esc(ora(scadenzaApprovazione(p)))}</p>` : ""}
         ${p.stato === "pubblicato" && p.link_pubblicato ? `<p style="margin:0"><a class="btn piccolo" href="${esc(p.link_pubblicato)}" target="_blank" rel="noopener">Vedi il post pubblicato ↗</a></p>` : ""}
         ${p.stato === "programmato" ? `<p class="piccolo-testo" style="margin:0">Pronto per uscire all'orario indicato.${fermabile ? " Puoi ancora fermarlo." : ""}</p>` : ""}
         ${["errore", "saltato"].includes(p.stato) && p.errore && !esterno ? `<div class="avviso ${p.stato === "errore" ? "errore" : "attenzione"}" style="margin:0"><span>${p.stato === "errore" ? "⚠️" : "ℹ️"}</span><p>${esc(p.errore)}</p></div>` : ""}
@@ -1056,7 +1070,7 @@
     const auto = !!(S.imp && S.imp.approvazione_auto);
     v.innerHTML = `
       <div class="testata"><div><h1>Approva i post</h1>
-        <p>${auto ? "Approvazione automatica attiva: i post escono da soli, ma qui puoi ancora cambiarli o fermarli." : `Approva entro le ${esc(String((S.imp && S.imp.scadenza_approvazione) || "11:00").slice(0, 5))} del giorno di uscita: dopo quell'ora il post salta.`}</p></div></div>
+        <p>${auto ? "Approvazione automatica attiva: i post escono da soli, ma qui puoi ancora cambiarli o fermarli." : `Approva entro le ${esc(String((S.imp && S.imp.scadenza_approvazione) || "11:00").slice(0, 5))} del giorno di uscita (e comunque entro 40 minuti prima dell'uscita): dopo, il post salta. Ti mandiamo un promemoria via email 3 ore prima.`}</p></div></div>
       ${daApp.length ? `<h2>Da approvare (${daApp.length})</h2><div id="lista-app"></div>` : `<div class="scheda vuoto"><div class="icona-vuoto">✅</div><b>Tutto a posto!</b><br>Non ci sono post da approvare.</div>`}
       ${altri.length ? `<h2 style="margin-top:28px">In arrivo</h2><div id="lista-altri"></div>` : ""}`;
     if (daApp.length) { $("#lista-app", v).innerHTML = daApp.map((p) => htmlPost(p, true)).join(""); attivaPost($("#lista-app", v), daApp, mostra); }
@@ -1077,7 +1091,7 @@
       <section class="scheda" id="s-social"><h2>Profili social</h2><div id="box-social">${listaSocial(true)}</div></section>
       <section class="scheda" id="s-approvazione"><h2>Approvazione e avvisi</h2>
         <div class="campo"><label class="riga" style="font-weight:600"><input type="checkbox" id="f-auto" ${S.imp.approvazione_auto ? "checked" : ""} ${piano.approvazione_auto ? "" : "disabled"} style="width:20px;height:20px;accent-color:var(--arancio)"> Approvazione automatica</label>
-          <p class="aiuto">${piano.approvazione_auto ? "I post escono senza aspettare il tuo ok; ti mandiamo comunque l'anteprima e puoi fermarli." : "Disponibile nei piani Plus e Pro."}</p></div>
+          <p class="aiuto">${piano.approvazione_auto ? "I post escono senza aspettare il tuo ok; la sera prima ti mandiamo un riepilogo via email e puoi ancora fermarli." : "Disponibile nei piani Plus e Pro."}</p></div>
         <div class="campo"><label for="f-avvisi">Come ti avvisiamo</label><select id="f-avvisi">
           ${[["email", "Email"], ["whatsapp", "WhatsApp"], ["email_whatsapp", "Email e WhatsApp"]].map(([k, t]) => `<option value="${k}" ${S.imp.avvisi_via === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div class="griglia due">
