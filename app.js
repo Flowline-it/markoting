@@ -192,7 +192,7 @@
       async approva(id) { return ok(await sb.rpc("approva_post", { p_post: id })); },
       async richiediModifica(id, testo) { return ok(await sb.rpc("richiedi_modifica", { p_post: id, p_testo: testo })); },
       async nonPubblicare(id) { return ok(await sb.rpc("non_pubblicare", { p_post: id })); },
-      async pubblicaIl(id, quando) { return ok(await sb.rpc("pubblica_il", { p_post: id, p_uscita: quando.toISOString() })); },
+      async pubblicaIl(id, quando, piattaforme) { return ok(await sb.rpc("pubblica_il", { p_post: id, p_uscita: quando.toISOString(), p_piattaforme: piattaforme || null })); },
       async impostaPiattaforme(id, lista) { return ok(await sb.rpc("imposta_piattaforme", { p_post: id, p_piattaforme: lista })); },
       async pagamenti() { return ok(await sb.from("pagamenti").select("*").eq("cliente_id", clienteId).order("creato_il", { ascending: false }).limit(24)); },
       async linkCollegamento(piattaforma) {
@@ -1034,6 +1034,19 @@
     if (RIPUBBLICABILE.includes(p.stato) || SPOSTABILE.includes(p.stato)) return (p.media_paths || []).length > 0 || !!(p.testo || "").trim();
     return p.stato === "programmato" && new Date(p.uscita_il).getTime() > Date.now() + 12 * 60000;
   }
+  // social su cui pubblicare: quelli collegati; senza immagine Instagram, TikTok, Pinterest e YouTube non si possono scegliere
+  const SOLO_CON_MEDIA = ["instagram", "tiktok", "pinterest", "youtube"];
+  function boxSocial(p) {
+    const collegati = S.profili.filter((x) => x.stato === "collegato").map((x) => x.piattaforma);
+    if (!collegati.length) return '<p class="piccolo-testo" style="margin:0 0 8px">Nessun social collegato: collegalo dalle impostazioni.</p>';
+    const media = (p.media_paths || []).length > 0;
+    const usabili = collegati.filter((k) => media || !SOLO_CON_MEDIA.includes(k));
+    const scelti = (p.piattaforme || []).filter((k) => usabili.includes(k));
+    const pre = scelti.length ? scelti : usabili;
+    return `<div style="margin:0 0 8px"><div class="piccolo-testo" style="margin-bottom:4px"><b>Dove pubblicarlo</b></div>
+      <div class="piattaforme">${collegati.map((k) => { const ok = usabili.includes(k);
+        return `<label${ok ? "" : ' title="Serve un\'immagine o un video"'}><input type="checkbox" data-q-social value="${esc(k)}" ${ok && pre.includes(k) ? "checked" : ""} ${ok ? "" : "disabled"}>${esc((SOCIAL[k] || {}).nome || k)}${ok ? "" : ' <span class="piccolo-testo">(serve un\'immagine)</span>'}</label>`; }).join("")}</div></div>`;
+  }
   function boxQuando(p) {
     const dopo = new Date(Math.max(Date.now() + 60 * 60000, new Date(p.uscita_il).getTime()));
     const giorno = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -1047,6 +1060,7 @@
         <div class="campo" style="margin:0"><label>Ora</label><input type="time" data-q-ora value="${esc(oraDef)}" step="300"></div>
       </div>
       ${orari.length ? `<div class="riga" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${orari.map((o) => `<button type="button" class="chip-ora" data-q-preset="${esc(o)}">${esc(o)}</button>`).join("")}<span class="piccolo-testo">i tuoi orari</span></div>` : ""}
+      ${boxSocial(p)}
       <p class="piccolo-testo" style="margin:0 0 8px">${p.stato === "da_approvare" ? "Confermando approvi il post e lo pubblichiamo a quell'ora." : RIPUBBLICABILE.includes(p.stato) ? "Il post torna in calendario e lo pubblichiamo a quell'ora." : "Il post esce alla nuova data, il resto resta uguale."}</p>
       <div class="azioni"><button class="btn primario" data-az="conferma-quando">Pubblica a quest'ora</button><button class="btn" data-az="subito">Appena possibile</button></div></div>`;
   }
@@ -1056,7 +1070,11 @@
       const id = cb.dataset.piatt;
       const scelte = $$(`[data-piatt="${id}"]:checked`, el).map((x) => x.value);
       if (!scelte.length) { cb.checked = true; return toast("Lascia almeno un social, oppure usa “Non pubblicare”.", true); }
-      try { await api.impostaPiattaforme(id, scelte); toast("Salvato"); } catch (e) { cb.checked = !cb.checked; errore(e); }
+      try {
+        const r = await api.impostaPiattaforme(id, scelte);
+        toast("Salvato");
+        if (r && r.stato === "approvato" && lista && (lista.find((x) => x.id === id) || {}).stato === "programmato") aggiorna && aggiorna();
+      } catch (e) { cb.checked = !cb.checked; errore(e); }
     }));
     $$(".post", el).forEach((art) => {
       const id = art.dataset.id;
@@ -1078,8 +1096,11 @@
               if (isNaN(quando)) throw new Error("Data non valida.");
               if (quando.getTime() < Date.now() + 4 * 60000) throw new Error("Scegli un orario nel futuro, oppure usa «Appena possibile».");
             }
-            const r = await api.pubblicaIl(id, quando);
-            toast(az === "subito" ? "Fatto: esce entro una decina di minuti." : `Fatto: esce ${dataLunga(r.uscita_il)} alle ${ora(r.uscita_il)}.`);
+            const social = $$("[data-q-social]:checked", art).map((x) => x.value);
+            if ($$("[data-q-social]", art).length && !social.length) throw new Error("Scegli almeno un social su cui pubblicarlo.");
+            const r = await api.pubblicaIl(id, quando, social.length ? social : null);
+            const dove = (r.piattaforme || []).map((k) => (SOCIAL[k] || {}).nome || k).join(" e ");
+            toast(az === "subito" ? `Fatto: esce su ${dove} entro una decina di minuti.` : `Fatto: esce su ${dove} ${dataLunga(r.uscita_il)} alle ${ora(r.uscita_il)}.`);
           }
           if (az === "invia-modifica") {
             const t = $("textarea", art).value.trim(); if (!t) throw new Error("Scrivi cosa vuoi cambiare.");

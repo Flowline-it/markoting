@@ -33,14 +33,14 @@
     const amministratore = conf === "admin";
     const db = {
       utente: { id: "demo-utente", email: "mario@pizzeriadamario.it" },
-      cliente: { id: CID, nome: "Pizzeria Da Mario", settore: nuovo ? null : "Pizzeria", citta: nuovo ? null : "Padova", piano: "base", profili_extra: 0,
+      cliente: { id: CID, nome: "Pizzeria Da Mario", settore: nuovo ? null : "Pizzeria", citta: nuovo ? null : "Padova", piano: "base", profili_extra: 1,
         stato: "attivo", avvio: nuovo ? "configurazione" : "completato", rinnovo_il: "2027-01-16", ultimo_caricamento_il: new Date(Date.now() - 3 * 864e5).toISOString() },
       imp: { cliente_id: CID, tono: nuovo ? null : "caldo", cose_da_evitare: nuovo ? null : "Niente prezzi nei post", orari_preferiti: nuovo ? [] : ["11:30", "18:30"],
         approvazione_auto: false, scadenza_approvazione: "11:00:00", avvisi_via: "email", email_avvisi: "mario@pizzeriadamario.it", whatsapp_avvisi: null,
         kit: nuovo ? {} : { colori: ["#C0392B", "#2C3E50", "#FDF6EC"] }, descrizione: nuovo ? null : "Pizzeria di famiglia dal 1998: impasto a 48 ore, forno a legna e ingredienti dei produttori della zona.",
         target: nuovo ? null : "Famiglie e coppie del quartiere", punti_forza: nuovo ? null : "La pizza del mese", stile_grafico: nuovo ? null : "caldo",
         fonte_contenuti: "foto", temi_automatici: null, fonti_automatiche: [] },
-      profili: nuovo ? [] : [{ id: "p1", cliente_id: CID, piattaforma: "instagram", nome_visualizzato: "@pizzeriadamario", stato: "collegato", collegato_il: "2026-12-01T10:00:00Z" }],
+      profili: nuovo ? [] : [{ id: "p1", cliente_id: CID, piattaforma: "instagram", nome_visualizzato: "@pizzeriadamario", stato: "collegato", collegato_il: "2026-12-01T10:00:00Z" }, { id: "p2", cliente_id: CID, piattaforma: "facebook", nome_visualizzato: "Pizzeria Da Mario", stato: "collegato", collegato_il: "2026-12-01T10:05:00Z" }],
       contenuti: [], post: [], pagamenti: nuovo ? [] : [
         { id: 1, importo: 49, stato: "pagato", periodo_da: "2026-12-16", periodo_a: "2027-01-15", creato_il: "2026-12-16T09:00:00Z" },
         { id: 2, importo: 49, stato: "pagato", periodo_da: "2026-11-16", periodo_a: "2026-12-15", creato_il: "2026-11-16T09:00:00Z" }],
@@ -122,7 +122,7 @@
       async approva(id) { await pausa(); const p = trovaPost(id); if (p.stato !== "da_approvare") throw new Error("Post non trovato o non da approvare"); Object.assign(p, { stato: "approvato", approvato_da: "cliente" }); return copia(p); },
       async richiediModifica(id, testo) { await pausa(); Object.assign(trovaPost(id), { stato: "modifica_richiesta", richiesta_modifica: testo }); },
       async nonPubblicare(id) { await pausa(); trovaPost(id).stato = "non_pubblicare"; },
-      async pubblicaIl(id, quando) { await pausa(); const p = trovaPost(id); if (p.stato === "pubblicato") throw new Error("Questo post è già stato pubblicato"); Object.assign(p, { stato: "approvato", uscita_il: new Date(Math.max(quando.getTime(), Date.now() + 5 * 60000)).toISOString(), errore: null, approvato_da: "cliente" }); return copia(p); },
+      async pubblicaIl(id, quando, piattaforme) { await pausa(); const p = trovaPost(id); if (piattaforme) { if (!piattaforme.length) throw new Error("Scegli almeno un social"); p.piattaforme = piattaforme.slice(); } if (p.stato === "pubblicato") throw new Error("Questo post è già stato pubblicato"); Object.assign(p, { stato: "approvato", uscita_il: new Date(Math.max(quando.getTime(), Date.now() + 5 * 60000)).toISOString(), errore: null, approvato_da: "cliente" }); return copia(p); },
       async impostaPiattaforme(id, lista) { await pausa(); trovaPost(id).piattaforme = lista.slice(); },
       async pagamenti() { await pausa(); return copia(db.pagamenti); },
       async linkCollegamento(piattaforma) {

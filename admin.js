@@ -154,7 +154,7 @@
           <button class="btn primario" id="salva-abb">Salva</button></section>
 
         <section class="scheda" id="s-post"><div class="riga spazio"><h2 style="margin:0">Post</h2><span class="piccolo-testo">ultimi 14 giorni e prossimi 30</span></div>
-          ${post.length ? `<div class="lista-post-admin">${post.map((p) => postAdmin(p)).join("")}</div>` : '<div class="vuoto">Nessun post in questo periodo.</div>'}</section>
+          ${post.length ? `<div class="lista-post-admin">${post.map((p) => postAdmin(p, d.profili)).join("")}</div>` : '<div class="vuoto">Nessun post in questo periodo.</div>'}</section>
 
         <section class="scheda" id="s-foto"><div class="riga spazio"><h2 style="margin:0">Foto e video</h2><span class="piccolo-testo">${contenuti.length} file · ${contenuti.filter((x) => x.stato === "da_usare").length} pronti</span></div>
           ${contenuti.length ? `<div class="galleria" style="margin-top:12px">${contenuti.slice(0, 40).map((x) => {
@@ -228,7 +228,9 @@
           if (az === "quando") {
             const val = $(`[data-quando-post="${pid}"]`, v).value;
             if (!val) throw new Error("Scegli giorno e ora.");
-            await api.pubblicaIl(pid, new Date(val));
+            const social = $$(`[data-social-post="${pid}"]:checked`, v).map((x) => x.value);
+            if ($$(`[data-social-post="${pid}"]`, v).length && !social.length) throw new Error("Scegli almeno un social.");
+            await api.pubblicaIl(pid, new Date(val), social.length ? social : null);
           }
           toast("Fatto"); k.mostra();
         });
@@ -236,7 +238,9 @@
       attivaAvvisi(v);
     }
 
-    function postAdmin(p) {
+    function postAdmin(p, profili) {
+      const collegati = (profili || []).filter((x) => x.stato === "collegato").map((x) => x.piattaforma);
+      const conMedia = (p.media_paths || []).length > 0;
       const img = (p.media_paths || [])[0];
       const url = img ? urlFirmato(img) : "";
       const modificabile = ["da_creare", "serve_foto", "in_creazione", "da_approvare", "modifica_richiesta", "approvato"].includes(p.stato) && p.origine !== "esterno";
@@ -248,7 +252,8 @@
           ${p.richiesta_modifica && p.stato === "modifica_richiesta" ? `<div class="piccolo-testo" style="color:var(--arancio-scuro)">Modifica chiesta: “${esc(p.richiesta_modifica)}”</div>` : ""}
           ${p.errore ? `<div class="piccolo-testo" style="color:var(--rosso)">${esc(p.errore)}</div>` : ""}
           ${p.origine === "esterno" ? `<div class="piccolo-testo">Dal flusso attuale di Flowline: si approva e si pubblica lì (email delle 9:20).</div>` : ""}
-          ${p.origine !== "esterno" && ["saltato", "errore", "non_pubblicare", "da_approvare", "approvato", "modifica_richiesta"].includes(p.stato) ? `<div class="riga" style="gap:6px;margin-top:6px;flex-wrap:wrap"><input type="datetime-local" data-quando-post="${esc(p.id)}" style="max-width:220px"><button class="btn piccolo" data-post-az="quando" data-post="${esc(p.id)}">Pubblica a quest'ora</button></div>` : ""}
+          ${p.origine !== "esterno" && ["saltato", "errore", "non_pubblicare", "da_approvare", "approvato", "modifica_richiesta"].includes(p.stato) ? `<div class="riga" style="gap:6px;margin-top:6px;flex-wrap:wrap"><input type="datetime-local" data-quando-post="${esc(p.id)}" style="max-width:220px">${collegati.map((k) => { const ok = conMedia || !["instagram", "tiktok", "pinterest", "youtube"].includes(k); const scelti = (p.piattaforme || []).filter((x) => collegati.includes(x));
+              return `<label class="piccolo-testo" style="display:inline-flex;gap:4px;align-items:center"${ok ? "" : ' title="Serve un\'immagine"'}><input type="checkbox" data-social-post="${esc(p.id)}" value="${esc(k)}" ${ok && (scelti.length ? scelti.includes(k) : true) ? "checked" : ""} ${ok ? "" : "disabled"}>${esc((SOCIAL[k] || {}).nome || k)}</label>`; }).join("")}<button class="btn piccolo" data-post-az="quando" data-post="${esc(p.id)}">Pubblica a quest'ora</button></div>` : ""}
           ${modificabile ? `<div class="azioni" style="margin-top:6px">
             ${p.stato === "da_approvare" ? `<button class="btn piccolo verde" data-post-az="approva" data-post="${esc(p.id)}">Approva per il cliente</button>` : ""}
             ${p.stato === "approvato" ? `<button class="btn piccolo" data-post-az="riapri" data-post="${esc(p.id)}">Rimetti da approvare</button>` : ""}
