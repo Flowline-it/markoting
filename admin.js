@@ -144,6 +144,7 @@
             <div class="campo"><label for="a-extra">Profili in più (9 € l'uno)</label><input id="a-extra" type="number" min="0" max="50" value="${Number(c.profili_extra || 0)}"></div>
             <div class="campo"><label for="a-rinnovo">Prossimo rinnovo</label><input id="a-rinnovo" type="date" value="${esc(c.rinnovo_il || "")}"></div>
             <div class="campo"><label for="a-stato">Stato</label><select id="a-stato">${Object.entries(STATI_CLIENTE).map(([k2, [t]]) => `<option value="${k2}" ${c.stato === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+            <div class="campo"><label for="a-pubbl">Pubblicazione</label><select id="a-pubbl">${[["attiva", "Attiva: pubblica sui social"], ["prova", "Prova: solo bozze su Zernio"], ["spenta", "Spenta: non manda niente"]].map(([k2, t]) => `<option value="${k2}" ${(c.pubblicazione || "attiva") === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><label for="a-avvio">Avvio</label><select id="a-avvio">${Object.entries(AVVIO).map(([k2, [t]]) => `<option value="${k2}" ${c.avvio === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><label for="a-fonte">Da dove partono i post</label><select id="a-fonte">${[["foto", "Dalle foto del cliente"], ["misto", "Foto più grafiche automatiche"], ["automatici", "Solo contenuti automatici"]].map(([k2, t]) => `<option value="${k2}" ${(imp.fonte_contenuti || "foto") === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><span class="titolo-campo">Canone attuale</span><div class="numero" style="font-size:1.4rem;padding-top:6px">${euro(canone(c))}<span class="piccolo-testo"> /mese</span></div></div>
@@ -206,7 +207,7 @@
         const fonte = $("#a-fonte", v).value;
         const pianoScelto = piani.find((p) => p.codice === $("#a-piano", v).value) || {};
         if (fonte !== "foto" && !pianoScelto.contenuti_automatici) throw new Error("I contenuti automatici sono dal piano Plus in su.");
-        await A.aggiornaCliente(id, { piano: $("#a-piano", v).value, profili_extra: extra, stato: nuovoStato, avvio: $("#a-avvio", v).value,
+        await A.aggiornaCliente(id, { piano: $("#a-piano", v).value, profili_extra: extra, stato: nuovoStato, avvio: $("#a-avvio", v).value, pubblicazione: $("#a-pubbl", v).value,
           rinnovo_il: $("#a-rinnovo", v).value || null, note_interne: $("#a-note", v).value.trim() || null });
         if (fonte !== (imp.fonte_contenuti || "foto")) await A.aggiornaImpostazioni(id, { fonte_contenuti: fonte });
         toast("Salvato"); k.mostra();

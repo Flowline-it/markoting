@@ -984,7 +984,8 @@
   function htmlPost(p, conAzioni) {
     const auto = !!(S.imp && S.imp.approvazione_auto);
     const esterno = p.origine === "esterno";
-    const modificabile = MODIFICABILE.includes(p.stato) && !esterno;
+    const fermabile = p.stato === "programmato" && new Date(p.uscita_il).getTime() > Date.now() + 12 * 60000;
+    const modificabile = (MODIFICABILE.includes(p.stato) || fermabile) && !esterno;
     return `<article class="post" data-id="${esc(p.id)}">${htmlMedia(p)}
       <div class="corpo">
         <div class="riga spazio"><span class="quando">${esc(dataLunga(p.uscita_il))} · ${esc(ora(p.uscita_il))}</span>${statoPost(p.stato)}</div>
@@ -992,6 +993,9 @@
         ${p.testo ? `<div class="testo">${esc(p.testo)}</div>` : '<p class="piccolo-testo">Il testo è in preparazione.</p>'}
         <div><span class="etichetta">Dove esce</span>${htmlPiattaforme(p, modificabile && conAzioni)}</div>
         ${p.stato === "modifica_richiesta" && p.richiesta_modifica ? `<div class="avviso attenzione" style="margin:0"><span>✏️</span><p>Hai chiesto: “${esc(p.richiesta_modifica)}”. Ti rimandiamo il post corretto.</p></div>` : ""}
+        ${p.stato === "pubblicato" && p.link_pubblicato ? `<p style="margin:0"><a class="btn piccolo" href="${esc(p.link_pubblicato)}" target="_blank" rel="noopener">Vedi il post pubblicato ↗</a></p>` : ""}
+        ${p.stato === "programmato" ? `<p class="piccolo-testo" style="margin:0">Pronto per uscire all'orario indicato.${fermabile ? " Puoi ancora fermarlo." : ""}</p>` : ""}
+        ${["errore", "saltato"].includes(p.stato) && p.errore && !esterno ? `<div class="avviso ${p.stato === "errore" ? "errore" : "attenzione"}" style="margin:0"><span>${p.stato === "errore" ? "⚠️" : "ℹ️"}</span><p>${esc(p.errore)}</p></div>` : ""}
         ${p.stato === "approvato" && p.approvato_da === "automatico" ? `<p class="piccolo-testo" style="margin:0">Approvato in automatico: puoi ancora chiedere una modifica o fermarlo.</p>` : ""}
         ${conAzioni && modificabile ? `<div class="azioni" style="margin-top:4px">
           ${p.stato === "da_approvare" ? `<button class="btn verde" data-az="approva">✓ Approva</button>` : ""}
