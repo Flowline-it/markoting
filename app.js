@@ -191,6 +191,7 @@
       },
       async approva(id) { return ok(await sb.rpc("approva_post", { p_post: id })); },
       async richiediModifica(id, testo) { return ok(await sb.rpc("richiedi_modifica", { p_post: id, p_testo: testo })); },
+      async scegliFormato(id, formato) { return ok(await sb.rpc("scegli_formato", { p_post: id, p_formato: formato })); },
       async nonPubblicare(id) { return ok(await sb.rpc("non_pubblicare", { p_post: id })); },
       async pubblicaIl(id, quando, piattaforme) { return ok(await sb.rpc("pubblica_il", { p_post: id, p_uscita: quando.toISOString(), p_piattaforme: piattaforme || null })); },
       async impostaPiattaforme(id, lista) { return ok(await sb.rpc("imposta_piattaforme", { p_post: id, p_piattaforme: lista })); },
@@ -553,6 +554,7 @@
         <p class="aiuto">Parole, argomenti o promesse da evitare. Facoltativo.</p>
         <textarea id="f-evitare" maxlength="800" placeholder="Es. niente emoji, non parlare di prezzi, non chiamarci 'trattoria'">${esc(i.cose_da_evitare || "")}</textarea></div>
       ${campoFrequenza(i)}
+      ${campoFormato(i)}
       <div class="campo"><span class="titolo-campo">Quando preferite che escano i post</span>
         <div class="scelte">${ORARI.map(([o, t]) => `<label class="scelta"><input type="checkbox" name="orari" value="${o}" ${orari.includes(o) ? "checked" : ""}><span>${t} · ${o}</span></label>`).join("")}</div>
         <p class="aiuto">Se non scegliete nulla decidiamo noi gli orari migliori.</p></div>`;
@@ -568,6 +570,15 @@
       <p class="aiuto">Il piano editoriale di ogni mese si prepara su questo numero.${pi.post_settimana ? ` Il tuo piano ne comprende fino a ${max}.` : " Il tuo piano non ha un limite fisso: fino a 2 al giorno."}</p>
       <select id="f-frequenza"><option value="">Come da piano (${norma})</option>${scelte.map((n) => `<option value="${n}" ${Number(i.post_settimana) === n ? "selected" : ""}>${n} a settimana${n === 7 ? " (uno al giorno)" : n === 14 ? " (due al giorno)" : ""}</option>`).join("")}</select></div>`;
   }
+  // formato dei post: decidiamo noi, sempre post singolo, oppure carosello (più immagini da scorrere)
+  const FORMATI = [["automatico", "Decidiamo noi (consigliato)", "Post singolo di solito, carosello quando l'idea si presta: un elenco di consigli, più foto della stessa serata, un articolo."],
+    ["singolo", "Post singolo", "Una sola immagine per post."], ["carosello", "Carosello", "Più immagini da scorrere: le tue foto in sequenza oppure grafiche con i punti principali."]];
+  function campoFormato(i) {
+    const f = i.formato_post || "automatico";
+    return `<div class="campo"><span class="titolo-campo">Formato dei post</span>
+      <div class="scelte">${FORMATI.map(([k, t]) => `<label class="scelta"><input type="radio" name="formato" value="${k}" ${f === k ? "checked" : ""}><span>${t}</span></label>`).join("")}</div>
+      <p class="aiuto" data-aiuto-formato>${esc((FORMATI.find((x) => x[0] === f) || FORMATI[0])[2])} Puoi cambiarlo anche su ogni singolo post.</p></div>`;
+  }
   function leggiTono(box) {
     const r = $('input[name="tono"]:checked', box);
     let tono = r ? r.value : "";
@@ -575,9 +586,14 @@
     if (!tono) throw new Error("Scegli il tono dei post.");
     const freq = $("#f-frequenza", box);
     return { tono, cose_da_evitare: $("#f-evitare", box).value.trim() || null, orari_preferiti: $$('input[name="orari"]:checked', box).map((x) => x.value),
-      post_settimana: freq && freq.value ? Number(freq.value) : null };
+      post_settimana: freq && freq.value ? Number(freq.value) : null,
+      ...($('input[name="formato"]:checked', box) ? { formato_post: $('input[name="formato"]:checked', box).value } : {}) };
   }
   function attivaTonoAltro(box) {
+    $$('input[name="formato"]', box).forEach((r) => r.addEventListener("change", () => {
+      const x = FORMATI.find((y) => y[0] === r.value); const p = $("[data-aiuto-formato]", box);
+      if (x && p) p.textContent = `${x[2]} Puoi cambiarlo anche su ogni singolo post.`;
+    }));
     $$('input[name="tono"]', box).forEach((r) => r.addEventListener("change", () => $("#f-tono-altro", box).classList.toggle("nascosto", r.value !== "altro" || !r.checked)));
   }
   function passoTono(box, indietro, dopo) {
@@ -1032,6 +1048,7 @@
           ? `<p class="piccolo-testo" style="margin:0">${p.testo ? `<b>Idea:</b> ${esc(p.testo)}<br>` : ""}${p.stato === "serve_foto" ? "Carica una foto adatta: il post si prepara da solo appena arriva." : "Lo prepariamo noi il giorno prima dell'uscita: te lo mandiamo da approvare."}</p>`
           : p.testo ? `<div class="testo">${esc(p.testo)}</div>` : '<p class="piccolo-testo">Il testo è in preparazione.</p>'}
         <div><span class="etichetta">Dove esce</span>${htmlPiattaforme(p, modificabile && conAzioni)}</div>
+        ${conAzioni ? htmlFormato(p) : ""}
         ${p.stato === "modifica_richiesta" && p.richiesta_modifica ? `<div class="avviso attenzione" style="margin:0"><span>✏️</span><p>Hai chiesto: “${esc(p.richiesta_modifica)}”. Lo stiamo rifacendo: tra pochi minuti lo trovi qui da approvare.</p></div>` : ""}
         ${p.stato === "da_approvare" && !esterno ? `<p class="piccolo-testo" style="margin:0;color:var(--arancio-scuro);font-weight:600">Da approvare entro ${esc(dataLunga(scadenzaApprovazione(p)))} alle ${esc(ora(scadenzaApprovazione(p)))}</p>` : ""}
         ${p.stato === "pubblicato" && p.link_pubblicato ? `<p style="margin:0"><a class="btn piccolo" href="${esc(p.link_pubblicato)}" target="_blank" rel="noopener">Vedi il post pubblicato ↗</a></p>` : ""}
@@ -1051,6 +1068,14 @@
         ${p.stato === "serve_foto" ? `<a class="btn primario" href="#/carica" style="align-self:flex-start">Carica una foto</a>` : ""}
         ${esterno ? `<p class="piccolo-testo" style="margin:0">Arriva dal flusso di ${esc(C.nome === "Markoting" ? "Flowline" : C.nome)} (${esc(p.tema || "contenuti automatici")}): approvazione e pubblicazione si gestiscono lì.</p>` : ""}
       </div></article>`;
+  }
+  // formato del singolo post: prima della preparazione è una preferenza, dopo il post si rifà nel nuovo formato
+  const FORMATO_SCEGLIBILE = ["da_creare", "serve_foto", "da_approvare", "approvato", "modifica_richiesta"];
+  function htmlFormato(p) {
+    if (p.origine === "esterno" || !FORMATO_SCEGLIBILE.includes(p.stato)) return "";
+    const att = ((p.piano_dati || {}).formato_scelto) || (p.formato === "carosello" ? "carosello" : "immagine");
+    const btn = (k, t) => `<button type="button" class="chip-ora${att === k ? " scelto" : ""}" data-formato="${k}" aria-pressed="${att === k}">${t}</button>`;
+    return `<div class="riga" style="gap:6px;flex-wrap:wrap;align-items:center"><span class="etichetta">Formato</span>${btn("immagine", "Post singolo")}${btn("carosello", "Carosello")}</div>`;
   }
   // "Scegli quando pubblicare": data e ora a scelta, oppure appena possibile (esce entro una decina di minuti)
   const RIPUBBLICABILE = ["saltato", "errore", "non_pubblicare"];
@@ -1105,6 +1130,18 @@
     $$(".post", el).forEach((art) => {
       const id = art.dataset.id;
       $$("[data-q-preset]", art).forEach((b) => b.addEventListener("click", () => { $("[data-q-ora]", art).value = b.dataset.qPreset; }));
+      $$("[data-formato]", art).forEach((b) => b.addEventListener("click", () => {
+        if (b.classList.contains("scelto")) return;
+        const p = (lista || []).find((x) => x.id === id) || {};
+        const pronto = ["da_approvare", "approvato", "modifica_richiesta"].includes(p.stato);
+        const nome = b.dataset.formato === "carosello" ? "carosello" : "post singolo";
+        if (pronto && !confirm(`Rifacciamo questo post come ${nome}? Tra pochi minuti te lo rimandiamo da approvare.`)) return;
+        conAttesa(b, async () => {
+          await api.scegliFormato(id, b.dataset.formato);
+          toast(pronto ? `Lo rifacciamo come ${nome}: tra pochi minuti lo trovi da approvare.` : `Fatto: lo prepariamo come ${nome}.`);
+          aggiorna && aggiorna();
+        });
+      }));
       $$("[data-az]", art).forEach((b) => b.addEventListener("click", () => {
         const az = b.dataset.az;
         if (az === "modifica") { $("[data-box-modifica]", art).classList.toggle("nascosto"); const t = $("textarea", art); if (t) t.focus(); return; }

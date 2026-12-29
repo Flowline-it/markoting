@@ -147,6 +147,7 @@
             <div class="campo"><label for="a-pubbl">Pubblicazione</label><select id="a-pubbl">${[["attiva", "Attiva: pubblica sui social"], ["prova", "Prova: solo bozze su Zernio"], ["spenta", "Spenta: non manda niente"]].map(([k2, t]) => `<option value="${k2}" ${(c.pubblicazione || "attiva") === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><label for="a-avvio">Avvio</label><select id="a-avvio">${Object.entries(AVVIO).map(([k2, [t]]) => `<option value="${k2}" ${c.avvio === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><label for="a-fonte">Da dove partono i post</label><select id="a-fonte">${[["foto", "Dalle foto del cliente"], ["misto", "Foto più grafiche automatiche"], ["automatici", "Solo contenuti automatici"]].map(([k2, t]) => `<option value="${k2}" ${(imp.fonte_contenuti || "foto") === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+            <div class="campo"><label for="a-formato">Formato dei post</label><select id="a-formato">${[["automatico", "Decide il sistema"], ["singolo", "Sempre post singolo"], ["carosello", "Sempre carosello"]].map(([k2, t]) => `<option value="${k2}" ${(imp.formato_post || "automatico") === k2 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
             <div class="campo"><span class="titolo-campo">Canone attuale</span><div class="numero" style="font-size:1.4rem;padding-top:6px">${euro(canone(c))}<span class="piccolo-testo"> /mese</span></div></div>
           </div>
           <div class="campo"><label for="a-note">Note interne (le vede solo Flowline)</label><textarea id="a-note" maxlength="3000">${esc(c.note_interne || "")}</textarea></div>
@@ -215,7 +216,11 @@
         if (fonte !== "foto" && !pianoScelto.contenuti_automatici) throw new Error("I contenuti automatici sono dal piano Plus in su.");
         await A.aggiornaCliente(id, { piano: $("#a-piano", v).value, profili_extra: extra, stato: nuovoStato, avvio: $("#a-avvio", v).value, pubblicazione: $("#a-pubbl", v).value,
           rinnovo_il: $("#a-rinnovo", v).value || null, note_interne: $("#a-note", v).value.trim() || null });
-        if (fonte !== (imp.fonte_contenuti || "foto")) await A.aggiornaImpostazioni(id, { fonte_contenuti: fonte });
+        const formato = $("#a-formato", v).value;
+        const patchImp = {};
+        if (fonte !== (imp.fonte_contenuti || "foto")) patchImp.fonte_contenuti = fonte;
+        if (formato !== (imp.formato_post || "automatico")) patchImp.formato_post = formato;
+        if (Object.keys(patchImp).length) await A.aggiornaImpostazioni(id, patchImp);
         toast("Salvato"); k.mostra();
       }));
       $$("[data-contenuto]", v).forEach((b) => b.addEventListener("click", () => conAttesa(b, async () => {

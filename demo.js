@@ -39,7 +39,7 @@
         approvazione_auto: false, scadenza_approvazione: "11:00:00", avvisi_via: "email", email_avvisi: "mario@pizzeriadamario.it", whatsapp_avvisi: null,
         kit: nuovo ? {} : { colori: ["#C0392B", "#2C3E50", "#FDF6EC"] }, descrizione: nuovo ? null : "Pizzeria di famiglia dal 1998: impasto a 48 ore, forno a legna e ingredienti dei produttori della zona.",
         target: nuovo ? null : "Famiglie e coppie del quartiere", punti_forza: nuovo ? null : "La pizza del mese", stile_grafico: nuovo ? null : "caldo",
-        fonte_contenuti: "foto", temi_automatici: null, fonti_automatiche: [] },
+        fonte_contenuti: "foto", temi_automatici: null, fonti_automatiche: [], formato_post: "automatico" },
       profili: nuovo ? [] : [{ id: "p1", cliente_id: CID, piattaforma: "instagram", nome_visualizzato: "@pizzeriadamario", stato: "collegato", collegato_il: "2026-12-01T10:00:00Z" }, { id: "p2", cliente_id: CID, piattaforma: "facebook", nome_visualizzato: "Pizzeria Da Mario", stato: "collegato", collegato_il: "2026-12-01T10:05:00Z" }],
       contenuti: [], post: [], pagamenti: nuovo ? [] : [
         { id: 1, importo: 49, stato: "pagato", periodo_da: "2026-12-16", periodo_a: "2027-01-15", creato_il: "2026-12-16T09:00:00Z" },
@@ -123,6 +123,13 @@
       },
       async approva(id) { await pausa(); const p = trovaPost(id); if (p.stato !== "da_approvare") throw new Error("Post non trovato o non da approvare"); Object.assign(p, { stato: "approvato", approvato_da: "cliente" }); return copia(p); },
       async richiediModifica(id, testo) { await pausa(); Object.assign(trovaPost(id), { stato: "modifica_richiesta", richiesta_modifica: testo }); },
+      async scegliFormato(id, formato) {
+        await pausa(); const p = trovaPost(id);
+        p.piano_dati = { ...(p.piano_dati || {}), formato_scelto: formato };
+        if (["da_creare", "serve_foto"].includes(p.stato)) p.formato = formato;
+        else Object.assign(p, { stato: "modifica_richiesta", richiesta_modifica: formato === "carosello" ? "Rifallo come carosello (più immagini da scorrere)." : "Rifallo come post singolo (una sola immagine)." });
+        return p;
+      },
       async nonPubblicare(id) { await pausa(); trovaPost(id).stato = "non_pubblicare"; },
       async pubblicaIl(id, quando, piattaforme) { await pausa(); const p = trovaPost(id); if (piattaforme) { if (!piattaforme.length) throw new Error("Scegli almeno un social"); p.piattaforme = piattaforme.slice(); } if (p.stato === "pubblicato") throw new Error("Questo post è già stato pubblicato"); Object.assign(p, { stato: "approvato", uscita_il: new Date(Math.max(quando.getTime(), Date.now() + 5 * 60000)).toISOString(), errore: null, approvato_da: "cliente" }); return copia(p); },
       async impostaPiattaforme(id, lista) { await pausa(); trovaPost(id).piattaforme = lista.slice(); },

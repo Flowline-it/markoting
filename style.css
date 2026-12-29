@@ -362,3 +362,4 @@ input[type=number], input[type=date] { width: 100%; border: 1px solid var(--bord
 .box-quando { background: var(--fondo); border: 1px solid var(--bordo); border-radius: 12px; padding: 4px 12px 12px; margin-top: 8px; }
 .chip-ora { border: 1px solid var(--bordo); background: var(--bianco); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .88rem; cursor: pointer; }
 .chip-ora:hover { border-color: var(--arancio); background: var(--arancio-chiaro); }
+.chip-ora.scelto { border-color: var(--arancio); background: var(--arancio); color: #fff; font-weight: 600; cursor: default; }
