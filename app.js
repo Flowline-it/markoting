@@ -28,7 +28,7 @@
     approvato: ["Approvato", "blu"], programmato: ["Programmato", "blu"], pubblicato: ["Pubblicato", "verde"],
     errore: ["Non uscito", "rosso"], saltato: ["Saltato", ""], non_pubblicare: ["Annullato", ""],
   };
-  const STATI_CONTENUTO = { da_analizzare: ["In lettura", ""], da_usare: ["Pronta", "verde"], usato: ["Usata", "blu"], scartato: ["Scartata", "rosso"] };
+  const STATI_CONTENUTO = { da_analizzare: ["La stiamo guardando", ""], da_usare: ["Pronta", "verde"], usato: ["Usata", "blu"], scartato: ["Scartata", "rosso"] };
   const MODIFICABILE = ["da_creare", "serve_foto", "in_creazione", "da_approvare", "modifica_richiesta", "approvato"];
 
   // ------------------------------------------------------------------ utilità
@@ -204,6 +204,7 @@
       // ---- assistente "Chiedi a Markoting"
       async assistente(azione, extra) { return await funzione(azione, extra || {}, "social-assistente"); },
       async piano(azione, extra) { return await funzione(azione, extra || {}, "social-piano"); },
+      async analizzaFoto() { return await funzione("analizza", {}, "social-contenuti"); },
       async usoAssistente() { return ok(await sb.rpc("mio_uso_assistente")); },
       // ---- pannello Flowline (le regole del database danno accesso solo agli admin)
       admin: {
@@ -752,7 +753,11 @@
           riga.lastElementChild.outerHTML = tag("Caricata", "verde"); fatti++;
         } catch (e) { riga.lastElementChild.outerHTML = tag(messaggio(e), "rosso"); }
       }
-      if (fatti) { toast(fatti === 1 ? "Foto caricata" : `${fatti} file caricati`); setTimeout(dopo, 700); }
+      if (fatti) {
+        toast(fatti === 1 ? "Foto caricata: tra poco la descriviamo" : `${fatti} file caricati: tra poco li descriviamo`); setTimeout(dopo, 700);
+        // descrizione AI subito dopo il caricamento (se non riesce, la fa il giro automatico entro 15 minuti)
+        api.analizzaFoto().then((r) => { if (r && r.gruppi && r.gruppi.some((g) => g.analizzate)) dopo(); }).catch(() => {});
+      }
     };
     input.addEventListener("change", () => invia(input.files));
     ["dragenter", "dragover"].forEach((t) => zona.addEventListener(t, (e) => { e.preventDefault(); zona.classList.add("sopra"); }));
@@ -777,8 +782,11 @@
       const media = c.tipo === "video"
         ? `<div class="img">${url ? `<video src="${esc(url)}#t=0.5" muted preload="metadata"></video>` : "Video"}</div>`
         : `<div class="img" style="${url ? `background-image:url('${esc(url)}')` : ""}">${url ? "" : "Anteprima non disponibile"}</div>`;
+      const debole = c.qualita && c.qualita !== "buona" && ["da_analizzare", "da_usare"].includes(c.stato);
       return `<div class="foto" title="${esc(c.descrizione_ai || c.nota_cliente || c.nome_file || "")}">${media}
-        <div class="info"><span>${esc(dataBreve(c.caricato_il))}</span>${tag(st[0], st[1])}</div>
+        <div class="info"><span>${esc(dataBreve(c.caricato_il))}</span>${debole && c.qualita === "scarsa" ? tag("Da rifare", "rosso") : debole ? tag("Migliorabile", "arancio") : tag(st[0], st[1])}</div>
+        ${c.descrizione_ai ? `<div class="piccolo-testo" style="padding:0 10px 6px">${esc(c.descrizione_ai.slice(0, 120))}</div>` : ""}
+        ${debole && c.consiglio ? `<div class="piccolo-testo" style="padding:0 10px 8px;color:var(--arancio-scuro)">💡 ${esc(c.consiglio)}</div>` : ""}
         ${["da_analizzare", "da_usare"].includes(c.stato) ? `<button class="elimina" data-elimina="${esc(c.id)}" aria-label="Elimina">✕</button>` : ""}</div>`;
     }).join("");
     $$("[data-elimina]", g).forEach((b) => b.addEventListener("click", () => {

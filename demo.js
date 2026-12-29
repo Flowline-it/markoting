@@ -53,7 +53,9 @@
     if (!nuovo) foto.forEach(([t, a, b], k) => {
       const path = `${CID}/originali/foto-${k}.svg`; db.file[path] = immagine(t, a, b);
       db.contenuti.push({ id: "c" + k, cliente_id: CID, storage_path: path, tipo: "foto", nome_file: t + ".jpg", stato: k < 3 ? "usato" : "da_usare",
-        descrizione_ai: t, caricato_il: new Date(Date.now() - (k + 2) * 864e5).toISOString() });
+        descrizione_ai: k === 6 ? `${t}: tutta la squadra davanti al bancone, sorridenti; luce scarsa.` : `${t}: foto ben illuminata, inquadratura pulita.`, qualita: k === 6 ? "discreta" : "buona",
+        problema: k === 6 ? "un po' buia" : null, consiglio: k === 6 ? "Rifalla vicino alla finestra, con più luce." : null,
+        caricato_il: new Date(Date.now() - (k + 2) * 864e5).toISOString() });
     });
     if (!nuovo) {
       const oggi = new Date(); oggi.setHours(0, 0, 0, 0);
@@ -138,6 +140,12 @@
       async scollega(id) { await pausa(); const p = db.profili.find((x) => x.id === id); if (p) p.stato = "scollegato"; },
       // ---- assistente (demo: risposte preparate, nessun modello vero)
       async usoAssistente() { return usoA(); },
+      async analizzaFoto() {
+        await pausa(900);
+        const da = db.contenuti.filter((c) => c.stato === "da_analizzare" && c.tipo === "foto");
+        da.forEach((c) => Object.assign(c, { stato: "da_usare", descrizione_ai: "Foto caricata ora: si vede il soggetto in primo piano, luce buona.", qualita: "buona", analizzato_il: new Date().toISOString() }));
+        return { ok: true, gruppi: da.length ? [{ analizzate: da.length }] : [] };
+      },
       async piano(azione, extra) {
         await pausa(400);
         if (azione === "crea") return { ok: true, preparati: [], in_coda: 0 };

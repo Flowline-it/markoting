@@ -168,6 +168,7 @@
               <div class="img" style="${url && x.tipo === "foto" ? `background-image:url('${esc(url)}')` : ""}">${x.tipo === "video" ? "Video" : url ? "" : "—"}</div>
               <div class="info"><span>${esc(dataBreve(x.caricato_il))}</span>${tag(...({ da_analizzare: ["In lettura", ""], da_usare: ["Pronta", "verde"], usato: ["Usata", "blu"], scartato: ["Scartata", "rosso"] }[x.stato] || [x.stato, ""]))}</div>
               ${x.descrizione_ai || x.nota_cliente ? `<div class="piccolo-testo" style="padding:0 10px 8px">${esc((x.nota_cliente ? "Nota: " + x.nota_cliente + " · " : "") + (x.descrizione_ai || "")).slice(0, 140)}</div>` : ""}
+              ${x.qualita && x.qualita !== "buona" ? `<div class="piccolo-testo" style="padding:0 10px 8px">${x.qualita === "scarsa" ? "🔴 Qualità scarsa" : "🟡 Qualità discreta"}${x.problema ? ": " + esc(x.problema) : ""}</div>` : ""}
               <div style="padding:0 8px 8px">${x.stato === "scartato" ? `<button class="btn piccolo pieno" data-contenuto="${esc(x.id)}" data-st="da_usare">Rimetti</button>` : x.stato !== "usato" ? `<button class="btn piccolo pieno leggero pericolo" data-contenuto="${esc(x.id)}" data-st="scartato">Scarta</button>` : ""}</div></div>`;
           }).join("")}</div>` : '<div class="vuoto">Nessun file caricato.</div>'}</section>
 
