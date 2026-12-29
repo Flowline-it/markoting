@@ -4,7 +4,7 @@ window.MARKOTING = {
   nome: "Markoting",
   supabaseUrl: "https://orfzcdkopstiolranfux.supabase.co",
   supabaseKey: "sb_publishable_RZDnI5GmhbV9c8Z56RgvhQ_tXEyh6dF",
-  emailAssistenza: "info@flowline.it",
+  emailAssistenza: "flowlineitalia@gmail.com",
   maxMbFoto: 25,
   maxMbVideo: 200,
 };
